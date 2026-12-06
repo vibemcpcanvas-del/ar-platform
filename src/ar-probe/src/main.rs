@@ -162,6 +162,9 @@ where
 }
 
 fn main() {
+    #[cfg(windows)]
+    win32::ensure_per_monitor_v2_dpi();
+
     let backend = default_backend();
     match run_cli(env::args(), backend.as_ref()) {
         Ok(json) => println!("{json}"),

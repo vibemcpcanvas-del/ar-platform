@@ -346,6 +346,28 @@ pub fn format_hex_rgb(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
+/// Returns `true` when every pixel's R, G, and B channels in a BGRA buffer are zero.
+pub fn is_all_rgb_zero(bgra: &[u8]) -> bool {
+    !bgra.is_empty() && bgra.chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0)
+}
+
+/// Maps a client-relative pixel coordinate to virtual desktop coordinates (supports negative origins & DPI scaling).
+#[cfg(test)]
+pub fn client_px_to_virtual_screen(
+    client_px_x: i32,
+    client_px_y: i32,
+    virtual_origin_x: i32,
+    virtual_origin_y: i32,
+    dpi_percent: u32,
+) -> Result<(i32, i32), ProbeError> {
+    if dpi_percent == 0 {
+        return Err(ProbeError::einval("dpi_percent must be > 0"));
+    }
+    let sx = virtual_origin_x + ((i64::from(client_px_x) * i64::from(dpi_percent)) / 100) as i32;
+    let sy = virtual_origin_y + ((i64::from(client_px_y) * i64::from(dpi_percent)) / 100) as i32;
+    Ok((sx, sy))
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -748,5 +770,23 @@ mod tests {
             contract.schema.get("title").and_then(|v| v.as_str()),
             Some("ArProbeV1")
         );
+    }
+
+    #[test]
+    fn detects_all_black_bgra_and_maps_negative_virtual_desktop_and_dpi() {
+        assert!(is_all_rgb_zero(&[0, 0, 0, 255, 0, 0, 0, 0]));
+        assert!(!is_all_rgb_zero(&[0, 0, 1, 255]));
+        assert!(!is_all_rgb_zero(&[]));
+
+        // Secondary monitor left/above primary (-1920, -1080) at 125% and 150% DPI
+        let cx = norm_to_client_px(500, 800).unwrap() as i32; // 400
+        let cy = norm_to_client_px(250, 600).unwrap() as i32; // 150
+        assert_eq!((cx, cy), (400, 150));
+
+        let (sx_125, sy_125) = client_px_to_virtual_screen(cx, cy, -1920, -1080, 125).unwrap();
+        assert_eq!((sx_125, sy_125), (-1420, -893));
+
+        let (sx_150, sy_150) = client_px_to_virtual_screen(cx, cy, -1920, -1080, 150).unwrap();
+        assert_eq!((sx_150, sy_150), (-1320, -855));
     }
 }

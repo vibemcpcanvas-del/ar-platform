@@ -12,3 +12,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 3. **Phase 02 — Pre-Flight Linter (`ar-lint`), Driver Diagnostics (`ar-drvctl`), `DryRunRecordingKernel`, and Windows Harness Alignment** (`harness/build/phase-02-lint-drvctl-and-harness.md`)
    - Objective: Align Windows `python3` Store alias handling, Tiered HITL policy, public skill hygiene, and `SDK/sync-origin.ps1` process-lock guards; implement `DryRunRecordingKernel` + Fail-Closed driver tests in `ar-posix` / `adaptive-runner-v4`; and deploy `ar-lint` and `ar-drvctl` (`6/6` catalog `PASS`).
    - Status: `Complete`
+4. **Phase 03 — `ar-humanizer`, `ar-probe` Capture/DPI Hardening, Closed-Loop `ar-run`, and Minimal Control Surface** (`harness/build/phase-03-humanizer-and-closed-loop.md`)
+   - Objective: Implement `ar-humanizer` (Ex-Gaussian + AR(1) $\phi=0.70$ timing, `KeyDown`/`WaitMs`/`KeyUp` dwell split, target span clamping), harden `ar-probe` (`PrintWindow` fallback, `PerMonitorV2` DPI, negative virtual-desktop coords), implement `ar-run` closed-loop orchestrator with `S9` circuit breaker, add recipe list/run commands to `adaptive-runner-v4`, and sync 8/8 binaries in `SDK/sync-origin.ps1`.
+   - Status: `Complete`

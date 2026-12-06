@@ -38,6 +38,12 @@ enum StrictPosixOp {
     KeyPress {
         make_code: u16,
     },
+    KeyDown {
+        make_code: u16,
+    },
+    KeyUp {
+        make_code: u16,
+    },
     WaitMs {
         ms: u32,
     },
@@ -73,6 +79,8 @@ impl From<StrictPosixOp> for PosixOp {
             StrictPosixOp::TypeAscii { text } => Self::TypeAscii { text },
             StrictPosixOp::TypeSecret { alias } => Self::TypeSecret { alias },
             StrictPosixOp::KeyPress { make_code } => Self::KeyPress { make_code },
+            StrictPosixOp::KeyDown { make_code } => Self::KeyDown { make_code },
+            StrictPosixOp::KeyUp { make_code } => Self::KeyUp { make_code },
             StrictPosixOp::WaitMs { ms } => Self::WaitMs { ms },
         }
     }
@@ -319,29 +327,34 @@ fn lint_sequence_json(raw_json: &str, min_span: u16) -> Result<LintPassOutput, V
                     });
                 }
             }
-            StrictPosixOp::KeyPress { .. } => {
+            StrictPosixOp::KeyPress { .. } | StrictPosixOp::KeyDown { .. } => {
                 match strict.ops.get(idx + 1) {
                     Some(StrictPosixOp::WaitMs { ms }) if *ms < MIN_KEY_DWELL_MS => {
                         violations.push(LintViolation {
                             rule: "overspeed_dwell".to_string(),
                             op_index: Some(idx),
                             message: format!(
-                                "key_press followed by wait_ms({ms}) violates minimum dwell {MIN_KEY_DWELL_MS}ms"
+                                "key event followed by wait_ms({ms}) violates minimum dwell {MIN_KEY_DWELL_MS}ms"
                             ),
                         });
                     }
-                    Some(StrictPosixOp::KeyPress { .. }) => {
+                    Some(
+                        StrictPosixOp::KeyPress { .. }
+                        | StrictPosixOp::KeyDown { .. }
+                        | StrictPosixOp::KeyUp { .. },
+                    ) => {
                         violations.push(LintViolation {
                             rule: "zero_ms_consecutive_input".to_string(),
                             op_index: Some(idx),
                             message: format!(
-                                "consecutive key_press without >= {MIN_KEY_DWELL_MS}ms wait_ms"
+                                "consecutive key event without >= {MIN_KEY_DWELL_MS}ms wait_ms"
                             ),
                         });
                     }
                     _ => {}
                 }
             }
+            StrictPosixOp::KeyUp { .. } => {}
             StrictPosixOp::WaitMs { ms } => {
                 if *ms == 0 {
                     violations.push(LintViolation {

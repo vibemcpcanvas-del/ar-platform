@@ -80,6 +80,24 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["op", "make_code"],
+          "properties": {
+            "op": { "const": "key_down" },
+            "make_code": { "type": "integer", "minimum": 0, "maximum": 65535 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "make_code"],
+          "properties": {
+            "op": { "const": "key_up" },
+            "make_code": { "type": "integer", "minimum": 0, "maximum": 65535 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["op", "ms"],
           "properties": {
             "op": { "const": "wait_ms" },

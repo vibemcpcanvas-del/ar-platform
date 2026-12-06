@@ -70,6 +70,12 @@ pub enum PosixOp {
     KeyPress {
         make_code: u16,
     },
+    KeyDown {
+        make_code: u16,
+    },
+    KeyUp {
+        make_code: u16,
+    },
     WaitMs {
         ms: u32,
     },
@@ -184,6 +190,12 @@ pub enum DryRunRecordedEvent {
         alias: String,
     },
     KeyPress {
+        make_code: u16,
+    },
+    KeyDown {
+        make_code: u16,
+    },
+    KeyUp {
         make_code: u16,
     },
     WaitMs {
@@ -301,6 +313,16 @@ impl ArPosixKernel for DryRunRecordingKernel {
                 }
                 PosixOp::KeyPress { make_code } => {
                     events.push(DryRunRecordedEvent::KeyPress {
+                        make_code: *make_code,
+                    });
+                }
+                PosixOp::KeyDown { make_code } => {
+                    events.push(DryRunRecordedEvent::KeyDown {
+                        make_code: *make_code,
+                    });
+                }
+                PosixOp::KeyUp { make_code } => {
+                    events.push(DryRunRecordedEvent::KeyUp {
                         make_code: *make_code,
                     });
                 }

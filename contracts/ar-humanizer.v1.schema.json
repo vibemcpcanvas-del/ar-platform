@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-humanizer.v1.schema.json",
+  "title": "ArHumanizerV1",
+  "description": "Stateless Ex-Gaussian + AR(1) humanizer filter contract under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "ar-posix.v1.schema.json" },
+    { "$ref": "#/$defs/HumanizerContractOutput" },
+    { "$ref": "#/$defs/HumanizerErrorOutput" }
+  ],
+  "$defs": {
+    "HumanizerContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "tool", "tool_version", "contract_path", "schema_sha256", "schema"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-humanizer" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-humanizer.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "HumanizerErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "error"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": { "type": "string", "const": "einval" },
+        "error": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

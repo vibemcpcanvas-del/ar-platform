@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 use crate::core::{
-    format_hwnd, PixelRect, ProbeBackend, ProbeError, ProbeWindowInfo,
+    format_hwnd, is_all_rgb_zero, PixelRect, ProbeBackend, ProbeError, ProbeWindowInfo,
 };
 use std::ffi::c_void;
 use std::mem::size_of;
@@ -12,10 +12,21 @@ use windows::Win32::Graphics::Gdi::{
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
     HGDIOBJ, SRCCOPY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClientRect, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+};
+
+pub fn ensure_per_monitor_v2_dpi() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
 
 struct WindowDcGuard {
     hwnd: HWND,
@@ -161,6 +172,8 @@ impl Win32ProbeBackend {
             ))
         })?;
 
+        let _ = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+        let _ = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
         let mut origin = POINT {
             x: rect.left,
             y: rect.top,
@@ -252,7 +265,86 @@ impl Win32ProbeBackend {
             .ok_or_else(|| ProbeError::einval("capture buffer size overflow"))?;
 
         let slice = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, byte_len) };
-        Ok(slice.to_vec())
+        let mut out = slice.to_vec();
+
+        if is_all_rgb_zero(&out) {
+            if let Some(fallback) = Self::try_print_window_crop(hwnd, win_dc.hdc, rect)? {
+                out = fallback;
+            }
+        }
+        Ok(out)
+    }
+
+    fn try_print_window_crop(
+        hwnd: HWND,
+        win_dc: HDC,
+        rect: PixelRect,
+    ) -> Result<Option<Vec<u8>>, ProbeError> {
+        let mut client = RECT::default();
+        if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
+            return Ok(None);
+        }
+        let cw = client.right - client.left;
+        let ch = client.bottom - client.top;
+        if cw <= 0 || ch <= 0 || rect.right > cw || rect.bottom > ch {
+            return Ok(None);
+        }
+
+        let full_dc = CompatibleDcGuard::create(win_dc)?;
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: cw,
+                biHeight: -ch,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut full_bits: *mut c_void = std::ptr::null_mut();
+        let hbitmap = match unsafe {
+            CreateDIBSection(
+                Some(full_dc.hdc),
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut full_bits,
+                None,
+                0,
+            )
+        } {
+            Ok(hb) => hb,
+            Err(_) => return Ok(None),
+        };
+        let bitmap_guard = BitmapGuard { hbitmap };
+        if full_bits.is_null() {
+            return Ok(None);
+        }
+        let _selected =
+            SelectedObjectGuard::select(full_dc.hdc, HGDIOBJ(bitmap_guard.hbitmap.0))?;
+
+        // PW_CLIENTONLY (1) | PW_RENDERFULLCONTENT (2) = 3
+        let ok = unsafe { PrintWindow(hwnd, full_dc.hdc, PRINT_WINDOW_FLAGS(3)) };
+        if !ok.as_bool() {
+            return Ok(None);
+        }
+
+        let full_len = (cw as usize)
+            .checked_mul(ch as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| ProbeError::einval("print_window buffer overflow"))?;
+        let full_slice = unsafe { std::slice::from_raw_parts(full_bits as *const u8, full_len) };
+
+        let rw = rect.width as usize;
+        let rh = rect.height as usize;
+        let mut cropped = Vec::with_capacity(rw * rh * 4);
+        for row in 0..rh {
+            let src_y = (rect.top as usize) + row;
+            let src_start = (src_y * (cw as usize) + (rect.left as usize)) * 4;
+            cropped.extend_from_slice(&full_slice[src_start..src_start + rw * 4]);
+        }
+        Ok(Some(cropped))
     }
 }
 

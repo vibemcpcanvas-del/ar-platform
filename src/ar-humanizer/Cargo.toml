@@ -1,0 +1,11 @@
+[package]
+name = "ar-humanizer"
+version = "0.1.0"
+edition = "2021"
+description = "Stateless Ex-Gaussian + AR(1) humanizer filter for ActionSequenceV1"
+
+[dependencies]
+ar-posix = { path = "../ar-posix" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

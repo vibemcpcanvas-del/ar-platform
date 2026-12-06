@@ -74,6 +74,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ar-humanizer"
+version = "0.1.0"
+dependencies = [
+ "ar-posix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ar-lint"
 version = "0.1.0"
 dependencies = [
@@ -101,6 +111,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "ar-run"
+version = "0.1.0"
+dependencies = [
+ "ar-posix",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -36,7 +36,7 @@ pub fn normalize_and_validate_action_sequence(sequence: &mut ActionSequenceV1) -
                 *alias = sanitize_alias(alias)
                     .with_context(|| format!("operation {step} has an invalid secret alias"))?;
             }
-            PosixOp::KeyPress { .. } => {}
+            PosixOp::KeyPress { .. } | PosixOp::KeyDown { .. } | PosixOp::KeyUp { .. } => {}
             PosixOp::WaitMs { ms } => {
                 if *ms == 0 || *ms > 60_000 {
                     bail!("operation {step} wait must be in 1..=60000 milliseconds");

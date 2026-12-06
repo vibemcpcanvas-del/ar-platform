@@ -5,6 +5,8 @@ members = [
     "ar-probe",
     "ar-lint",
     "ar-drvctl",
+    "ar-humanizer",
+    "ar-run",
     "adaptive-runner-v4/src-tauri",
     "ar-vlm-compiler/src-tauri",
 ]

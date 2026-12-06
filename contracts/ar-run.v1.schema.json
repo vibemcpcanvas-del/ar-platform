@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-run.v1.schema.json",
+  "title": "ArRunV1",
+  "description": "Closed-loop orchestrator contract (ar-drvctl -> ar-probe -> ar-humanizer -> ar-lint -> ar-sh/dry-run -> ar-probe) under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/RunSuccessOutput" },
+    { "$ref": "#/$defs/RunContractOutput" },
+    { "$ref": "#/$defs/RunErrorOutput" }
+  ],
+  "$defs": {
+    "RunSuccessOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "state",
+        "dry_run",
+        "hwnd",
+        "attempts",
+        "pre_sha256",
+        "post_sha256",
+        "changed"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "run" },
+        "state": { "type": "string" },
+        "dry_run": { "type": "boolean" },
+        "hwnd": { "type": "string" },
+        "attempts": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "pre_sha256": {
+          "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
+        },
+        "post_sha256": {
+          "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{64}$" }, { "type": "null" }]
+        },
+        "changed": { "type": "boolean" }
+      }
+    },
+    "RunContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "tool", "tool_version", "contract_path", "schema_sha256", "schema"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-run" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-run.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "RunErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "state", "error", "attempts"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": {
+          "type": "string",
+          "enum": ["ok", "eintr", "eacces", "efocus", "enodev", "einval"]
+        },
+        "state": { "type": "string", "const": "S9" },
+        "error": { "type": "string", "minLength": 1 },
+        "attempts": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

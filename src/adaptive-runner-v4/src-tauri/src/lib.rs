@@ -600,6 +600,70 @@ pub mod app {
         Ok(snapshot(&rt))
     }
 
+    fn resolve_recipes_dir() -> std::path::PathBuf {
+        std::env::var_os("AR_PLATFORM_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"D:\ar-platform"))
+            .join("recipes")
+    }
+
+    #[tauri::command]
+    fn list_recipes() -> Result<Vec<String>, String> {
+        let dir = resolve_recipes_dir();
+        if !dir.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut names = Vec::new();
+        let entries = std::fs::read_dir(&dir)
+            .map_err(|e| format!("failed to read recipes dir `{}`: {e}", dir.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("ps1") {
+                if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    #[tauri::command]
+    fn run_recipe(name: String, args: Option<Vec<String>>) -> Result<String, String> {
+        if name.is_empty()
+            || name.contains("..")
+            || name.contains('/')
+            || name.contains('\\')
+            || !name.ends_with(".ps1")
+        {
+            return Err(format!("invalid recipe filename `{name}`"));
+        }
+        let path = resolve_recipes_dir().join(&name);
+        if !path.is_file() {
+            return Err(format!("recipe not found: `{}`", path.display()));
+        }
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.arg("-NoProfile")
+            .arg("-ExecutionPolicy")
+            .arg("Bypass")
+            .arg("-File")
+            .arg(&path);
+        if let Some(extra) = args {
+            cmd.args(extra);
+        }
+        let output = cmd
+            .output()
+            .map_err(|e| format!("failed to execute recipe `{name}`: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(format!(
+                "recipe `{name}` failed (exit={:?}): {stderr}",
+                output.status.code()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    }
+
     fn handle_tray_restore(app_handle: &AppHandle) {
         let rt = app_handle.state::<RuntimeState>();
         let state_now = rt.fsm.lock().unwrap().state();
@@ -726,6 +790,8 @@ pub mod app {
                 save_sequence,
                 confirm_target_checkbox,
                 unlock_reset,
+                list_recipes,
+                run_recipe,
             ])
             .run(tauri::generate_context!())
             .expect("error while running adaptive-runner-v4");

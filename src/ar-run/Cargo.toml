@@ -1,0 +1,11 @@
+[package]
+name = "ar-run"
+version = "0.1.0"
+edition = "2021"
+description = "Closed-loop Fail-Closed orchestrator with S9 circuit breaker"
+
+[dependencies]
+ar-posix = { path = "../ar-posix" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

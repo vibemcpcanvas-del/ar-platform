@@ -250,6 +250,10 @@ pub fn convert_sequence(sequence: &ActionSequenceV1) -> Result<ActionSequence, P
             PosixOp::KeyPress { make_code } => Ok(ActionStep::KeyPress {
                 make_code: *make_code,
             }),
+            PosixOp::KeyDown { make_code } => Ok(ActionStep::KeyPress {
+                make_code: *make_code,
+            }),
+            PosixOp::KeyUp { .. } => Ok(ActionStep::WaitMs { duration_ms: 1 }),
             PosixOp::WaitMs { ms } => Ok(ActionStep::WaitMs { duration_ms: *ms }),
         })
         .collect::<Result<Vec<_>, PosixErrno>>()?;

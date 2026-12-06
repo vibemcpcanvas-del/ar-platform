@@ -1,0 +1,27 @@
+name = "ar-run"
+binary = "bin/ar-run.exe"
+role = "Closed-loop Fail-Closed orchestrator with S9 circuit breaker"
+contract = "contracts/ar-run.v1.schema.json"
+
+[io]
+stdin = "ActionSequenceV1 JSON when `--file` is not specified"
+stdout = "ar-posix.v1 JSON (`RunSuccessOutput` | `RunContractOutput`)"
+stderr = "ar-posix.v1 error JSON (`RunErrorOutput`) with S9 circuit-breaker details"
+
+[commands.run]
+args = ["--hwnd", "<DECIMAL_OR_0xHEX>"]
+optional_args = ["--file <PATH>", "--rel-rect <x,y,w,h>", "--rel-point <x,y>", "--expect-change", "--max-retries <0..=3>", "--dry-run", "--seed <U64>"]
+stdout_schema = "contracts/ar-run.v1.schema.json#/$defs/RunSuccessOutput"
+
+[commands.contract]
+args = ["--contract"]
+stdout_schema = "contracts/ar-run.v1.schema.json#/$defs/RunContractOutput"
+
+[constraints]
+kernel_coupling = false
+max_retries_cap = 3
+circuit_breaker_state = "S9"
+
+[errno]
+ok = 0
+einval = 22

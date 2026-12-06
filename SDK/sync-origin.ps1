@@ -15,7 +15,9 @@ $targetProcesses = @(
     "ar-probe",
     "ar-vlm-compiler",
     "ar-lint",
-    "ar-drvctl"
+    "ar-drvctl",
+    "ar-humanizer",
+    "ar-run"
 )
 
 $running = Get-Process -Name $targetProcesses -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique
@@ -64,8 +66,10 @@ $releaseDir = Join-Path $srcRoot "target\release"
 $binaries = @(
     "adaptive-runner-v4.exe",
     "ar-drvctl.exe",
+    "ar-humanizer.exe",
     "ar-lint.exe",
     "ar-probe.exe",
+    "ar-run.exe",
     "ar-sh.exe",
     "ar-vlm-compiler.exe"
 )
