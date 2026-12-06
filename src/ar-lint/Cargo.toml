@@ -1,0 +1,11 @@
+[package]
+name = "ar-lint"
+version = "0.1.0"
+edition = "2021"
+description = "Fail-Closed static ActionSequenceV1 pre-flight linter"
+
+[dependencies]
+ar-posix = { path = "../ar-posix" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

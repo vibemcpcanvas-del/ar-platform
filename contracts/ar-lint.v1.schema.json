@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-lint.v1.schema.json",
+  "title": "ArLintV1",
+  "description": "Fail-Closed static linter contract for ActionSequenceV1 under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/LintPassOutput" },
+    { "$ref": "#/$defs/LintContractOutput" },
+    { "$ref": "#/$defs/LintErrorOutput" }
+  ],
+  "$defs": {
+    "LintViolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "op_index", "message"],
+      "properties": {
+        "rule": { "type": "string", "minLength": 1 },
+        "op_index": {
+          "oneOf": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "null" }
+          ]
+        },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    },
+    "LintPassOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "checks_passed", "sequence"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "lint" },
+        "checks_passed": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "sequence": { "$ref": "ar-posix.v1.schema.json" }
+      }
+    },
+    "LintContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "tool", "tool_version", "contract_path", "schema_sha256", "schema"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-lint" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-lint.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "LintErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "error", "violations"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": { "type": "string", "const": "einval" },
+        "error": { "type": "string", "minLength": 1 },
+        "violations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LintViolation" }
+        }
+      }
+    }
+  }
+}

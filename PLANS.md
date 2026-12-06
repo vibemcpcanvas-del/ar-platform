@@ -9,3 +9,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 2. **Phase 01 — Standalone GNU Tool `ar-probe`** (`harness/build/phase-01-ar-probe.md`)
    - Objective: Implement `ar-probe` (Fail-Closed window HWND, focus, normalized pixel color, and region SHA-256 observer) under `ar-posix.v1` and hexagonal isolation, deploy to `bin/ar-probe.exe`, and register contract & checksum parity.
    - Status: `Complete`
+3. **Phase 02 — Pre-Flight Linter (`ar-lint`), Driver Diagnostics (`ar-drvctl`), `DryRunRecordingKernel`, and Windows Harness Alignment** (`harness/build/phase-02-lint-drvctl-and-harness.md`)
+   - Objective: Align Windows `python3` Store alias handling, Tiered HITL policy, public skill hygiene, and `SDK/sync-origin.ps1` process-lock guards; implement `DryRunRecordingKernel` + Fail-Closed driver tests in `ar-posix` / `adaptive-runner-v4`; and deploy `ar-lint` and `ar-drvctl` (`6/6` catalog `PASS`).
+   - Status: `Complete`

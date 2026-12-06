@@ -484,10 +484,20 @@ if __name__ == "__main__":
     sys.exit(main())
 '''
 
-PRE_COMMIT_HOOK = """#!/bin/sh
-set -eu
+PRE_COMMIT_HOOK = """#!/usr/bin/env bash
+set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-python3 "$REPO_ROOT/scripts/verify_workspace.py" --root "$REPO_ROOT" --strict
+if command -v py >/dev/null 2>&1; then
+  PY_CMD="py -3"
+elif command -v python >/dev/null 2>&1 && [[ "$(command -v python)" != *"WindowsApps"* ]]; then
+  PY_CMD="python"
+elif command -v python3 >/dev/null 2>&1 && [[ "$(command -v python3)" != *"WindowsApps"* ]]; then
+  PY_CMD="python3"
+else
+  echo "ERROR: No non-WindowsApps Python 3 interpreter found." >&2
+  exit 1
+fi
+$PY_CMD "$REPO_ROOT/scripts/verify_workspace.py" --root "$REPO_ROOT" --strict
 """
 
 

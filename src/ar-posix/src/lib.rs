@@ -167,6 +167,179 @@ pub trait ArPosixKernel {
     fn status(&self) -> SyscallResponse<KernelStatus>;
 }
 
+/// Recorded operation event emitted by [`DryRunRecordingKernel`] without touching OS input APIs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DryRunRecordedEvent {
+    RelClick {
+        button: String,
+        rect: NormalizedRect,
+        center_px_x: u32,
+        center_px_y: u32,
+    },
+    TypeAscii {
+        len: usize,
+    },
+    TypeSecret {
+        alias: String,
+    },
+    KeyPress {
+        make_code: u16,
+    },
+    WaitMs {
+        ms: u32,
+    },
+}
+
+/// Full in-memory record of an armed [`ActionSequenceV1`] in [`DryRunRecordingKernel`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DryRunRecordedSequence {
+    pub sequence: ActionSequenceV1,
+    pub events: Vec<DryRunRecordedEvent>,
+    pub total_wait_ms: u64,
+}
+
+/// Driverless CI & remote-testing [`ArPosixKernel`] implementation that records sequences in memory.
+///
+/// Never emits OS keyboard or mouse events.
+#[derive(Debug, Clone)]
+pub struct DryRunRecordingKernel {
+    client_width: u32,
+    client_height: u32,
+    windows: Vec<WindowInfo>,
+    armed: bool,
+    active_sequence_id: Option<String>,
+    recorded: Vec<DryRunRecordedSequence>,
+}
+
+impl Default for DryRunRecordingKernel {
+    fn default() -> Self {
+        Self::new(1920, 1080)
+    }
+}
+
+impl DryRunRecordingKernel {
+    /// Creates a dry-run recording kernel with the given virtual client pixel dimensions.
+    pub fn new(client_width: u32, client_height: u32) -> Self {
+        Self {
+            client_width: client_width.max(1),
+            client_height: client_height.max(1),
+            windows: vec![WindowInfo {
+                hwnd: "0x1000".to_owned(),
+                title: "DryRun Target Window".to_owned(),
+                process_name: Some("dryrun.exe".to_owned()),
+            }],
+            armed: false,
+            active_sequence_id: None,
+            recorded: Vec::new(),
+        }
+    }
+
+    /// Replaces the virtual window list exposed by `list_windows`.
+    pub fn with_windows(mut self, windows: Vec<WindowInfo>) -> Self {
+        self.windows = windows;
+        self
+    }
+
+    /// Returns all recorded sequences in arming order.
+    pub fn recorded_sequences(&self) -> &[DryRunRecordedSequence] {
+        &self.recorded
+    }
+
+    /// Serializes all recorded sequences and converted events as JSON.
+    pub fn recorded_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&self.recorded)
+    }
+
+    fn map_center_px(&self, rect: NormalizedRect) -> (u32, u32) {
+        let mid_x = (u64::from(rect.left) + u64::from(rect.right)) / 2;
+        let mid_y = (u64::from(rect.top) + u64::from(rect.bottom)) / 2;
+        let px_x = ((mid_x * u64::from(self.client_width)) / 1000) as u32;
+        let px_y = ((mid_y * u64::from(self.client_height)) / 1000) as u32;
+        (
+            px_x.min(self.client_width.saturating_sub(1)),
+            px_y.min(self.client_height.saturating_sub(1)),
+        )
+    }
+}
+
+impl ArPosixKernel for DryRunRecordingKernel {
+    fn list_windows(&self) -> SyscallResponse<Vec<WindowInfo>> {
+        SyscallResponse::ok("S1", Some(self.windows.clone()))
+    }
+
+    fn arm_sequence(&mut self, sequence: &ActionSequenceV1) -> SyscallResponse<()> {
+        if let Err(errno) = sequence.validate() {
+            return SyscallResponse::err(
+                errno,
+                "S9",
+                Some("sequence failed ar-posix.v1 validation".to_owned()),
+            );
+        }
+
+        let mut events = Vec::with_capacity(sequence.ops.len());
+        let mut total_wait_ms: u64 = 0;
+
+        for op in &sequence.ops {
+            match op {
+                PosixOp::RelClick { rect, button } => {
+                    let (center_px_x, center_px_y) = self.map_center_px(*rect);
+                    events.push(DryRunRecordedEvent::RelClick {
+                        button: button.clone(),
+                        rect: *rect,
+                        center_px_x,
+                        center_px_y,
+                    });
+                }
+                PosixOp::TypeAscii { text } => {
+                    events.push(DryRunRecordedEvent::TypeAscii { len: text.len() });
+                }
+                PosixOp::TypeSecret { alias } => {
+                    events.push(DryRunRecordedEvent::TypeSecret {
+                        alias: alias.clone(),
+                    });
+                }
+                PosixOp::KeyPress { make_code } => {
+                    events.push(DryRunRecordedEvent::KeyPress {
+                        make_code: *make_code,
+                    });
+                }
+                PosixOp::WaitMs { ms } => {
+                    total_wait_ms = total_wait_ms.saturating_add(u64::from(*ms));
+                    events.push(DryRunRecordedEvent::WaitMs { ms: *ms });
+                }
+            }
+        }
+
+        self.armed = true;
+        self.active_sequence_id = Some(sequence.id.clone());
+        self.recorded.push(DryRunRecordedSequence {
+            sequence: sequence.clone(),
+            events,
+            total_wait_ms,
+        });
+
+        SyscallResponse::ok("S7", None)
+    }
+
+    fn reset(&mut self) -> SyscallResponse<()> {
+        self.armed = false;
+        self.active_sequence_id = None;
+        SyscallResponse::ok("S1", None)
+    }
+
+    fn status(&self) -> SyscallResponse<KernelStatus> {
+        let state = if self.armed { "S7" } else { "S1" };
+        SyscallResponse::ok(
+            state,
+            Some(KernelStatus {
+                armed: self.armed,
+                active_sequence_id: self.active_sequence_id.clone(),
+            }),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +495,51 @@ mod tests {
             serde_json::from_str::<SyscallResponse<()>>(&error_json).unwrap(),
             error
         );
+    }
+
+    #[test]
+    fn dry_run_recording_kernel_records_events_and_pixel_coords_without_os_io() {
+        let mut kernel = DryRunRecordingKernel::new(1000, 500);
+        let windows_resp = kernel.list_windows();
+        assert!(windows_resp.ok);
+        assert_eq!(windows_resp.data.unwrap().len(), 1);
+
+        let sequence = valid_sequence();
+        let arm_resp = kernel.arm_sequence(&sequence);
+        assert!(arm_resp.ok);
+        assert_eq!(arm_resp.state, "S7");
+
+        let status = kernel.status();
+        assert!(status.ok);
+        let st = status.data.unwrap();
+        assert!(st.armed);
+        assert_eq!(st.active_sequence_id.as_deref(), Some("sequence-1"));
+
+        let recorded = kernel.recorded_sequences();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].total_wait_ms, 250);
+        assert_eq!(
+            recorded[0].events[0],
+            DryRunRecordedEvent::RelClick {
+                button: "left".to_owned(),
+                rect: NormalizedRect {
+                    left: 0,
+                    top: 0,
+                    right: 1000,
+                    bottom: 1000,
+                },
+                center_px_x: 500,
+                center_px_y: 250,
+            }
+        );
+
+        let json = kernel.recorded_json().unwrap();
+        let decoded: Vec<DryRunRecordedSequence> = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, recorded);
+
+        let reset_resp = kernel.reset();
+        assert!(reset_resp.ok);
+        assert_eq!(reset_resp.state, "S1");
+        assert!(!kernel.status().data.unwrap().armed);
     }
 }

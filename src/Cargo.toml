@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "ar-posix",
     "ar-probe",
+    "ar-lint",
+    "ar-drvctl",
     "adaptive-runner-v4/src-tauri",
     "ar-vlm-compiler/src-tauri",
 ]

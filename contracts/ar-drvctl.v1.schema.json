@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-drvctl.v1.schema.json",
+  "title": "ArDrvctlV1",
+  "description": "Non-destructive KMDF driver diagnostics contract under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/DrvctlStatusOutput" },
+    { "$ref": "#/$defs/DrvctlContractOutput" },
+    { "$ref": "#/$defs/DrvctlErrorOutput" }
+  ],
+  "$defs": {
+    "DrvctlStatusOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "device_path",
+        "device_openable",
+        "access_denied",
+        "service_name",
+        "service_registered",
+        "ready",
+        "detail"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean" },
+        "command": { "type": "string", "const": "status" },
+        "device_path": { "type": "string", "const": "\\\\.\\ArHidFilter" },
+        "device_openable": { "type": "boolean" },
+        "access_denied": { "type": "boolean" },
+        "service_name": { "type": "string", "const": "ArHidFilter" },
+        "service_registered": { "type": "boolean" },
+        "ready": { "type": "boolean" },
+        "detail": { "type": "string" }
+      }
+    },
+    "DrvctlContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "tool", "tool_version", "contract_path", "schema_sha256", "schema"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-drvctl" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-drvctl.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "DrvctlErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "error"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": {
+          "type": "string",
+          "enum": ["ok", "eintr", "eacces", "efocus", "enodev", "einval"]
+        },
+        "error": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

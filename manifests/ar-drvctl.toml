@@ -1,0 +1,29 @@
+name = "ar-drvctl"
+binary = "bin/ar-drvctl.exe"
+role = "Non-destructive KMDF ArHidFilter driver and arming readiness diagnostics CLI"
+contract = "contracts/ar-drvctl.v1.schema.json"
+
+[io]
+stdin = "none"
+stdout = "ar-posix.v1 JSON (`DrvctlStatusOutput` | `DrvctlContractOutput`)"
+stderr = "ar-posix.v1 error JSON (`DrvctlErrorOutput`) on `--strict` failure or invalid args"
+
+[commands.status]
+args = ["status"]
+optional_args = ["--strict"]
+stdout_schema = "contracts/ar-drvctl.v1.schema.json#/$defs/DrvctlStatusOutput"
+
+[commands.contract]
+args = ["--contract"]
+stdout_schema = "contracts/ar-drvctl.v1.schema.json#/$defs/DrvctlContractOutput"
+
+[constraints]
+kernel_coupling = false
+ime_policy_emission = false
+non_destructive_probe = true
+
+[errno]
+ok = 0
+eacces = 13
+enodev = 19
+einval = 22

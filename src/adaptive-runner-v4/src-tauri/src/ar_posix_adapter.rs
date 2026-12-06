@@ -162,10 +162,10 @@ impl ArPosixKernel for ArPosixKernelAdapter {
             hwnd: target_hwnd,
             exe_path: target_window.exe_path,
         });
-        if self.driver.set_armed(true).is_err() {
+        if let Err(err) = self.driver.set_armed(true) {
             self.guard.clear_target();
             self.reset_local_state();
-            return self.arm_error(PosixErrno::Enodev, "kernel driver could not be armed");
+            return self.arm_error(driver_errno(&err), "kernel driver could not be armed");
         }
         if self.fsm.apply(Event::EvMinimizeToTray).is_err() {
             let _ = self.driver.set_armed(false);
@@ -537,5 +537,76 @@ mod tests {
         assert!(!driver.armed.load(Ordering::SeqCst));
         assert_eq!(kernel.fsm.state(), State::S1IdleEditing);
         assert!(kernel.guard.locked_target().is_none());
+    }
+
+    #[test]
+    fn kmdf_driver_kernel_fails_closed_without_sendinput_fallback() {
+        struct DisconnectedTransport {
+            access_denied: bool,
+        }
+
+        impl HidDriverTransport for DisconnectedTransport {
+            fn set_armed(&self, _armed: bool) -> Result<(), DriverError> {
+                if self.access_denied {
+                    Err(DriverError::AccessDenied(
+                        "SDDL_DEVOBJ_SYS_ALL_ADM_ALL".to_owned(),
+                    ))
+                } else {
+                    Err(DriverError::ConnectFailed(
+                        "\\\\.\\ArHidFilter missing".to_owned(),
+                    ))
+                }
+            }
+            fn get_armed(&self) -> Result<bool, DriverError> {
+                Ok(false)
+            }
+            fn inject_keyboard(&self, _packet: ArKeyPacket) -> Result<(), DriverError> {
+                Err(DriverError::ConnectFailed(
+                    "\\\\.\\ArHidFilter missing".to_owned(),
+                ))
+            }
+            fn inject_mouse(&self, _packet: ArMousePacket) -> Result<(), DriverError> {
+                Err(DriverError::ConnectFailed(
+                    "\\\\.\\ArHidFilter missing".to_owned(),
+                ))
+            }
+            fn wait_trigger(&self) -> Result<KernelTrigger, DriverError> {
+                Err(DriverError::Canceled)
+            }
+            fn cancel_pending_io(&self) {}
+        }
+
+        let seq = sample_sequence();
+        let make_kernel = |access_denied: bool, store: &TestStore| {
+            let vault = InMemorySecretVault::new();
+            vault.write_secret("LOGIN_PIN", "secret-value").unwrap();
+            ArPosixKernelAdapter::with_components(
+                Arc::new(DisconnectedTransport { access_denied }),
+                Arc::new(vault),
+                SequenceStore::new(store.0.clone()),
+                Arc::new(FixedWindows(vec![WindowCandidate {
+                    hwnd: 42,
+                    title: "Target".to_owned(),
+                    exe_path: r"C:\Apps\target.exe".to_owned(),
+                }])),
+                Some(42),
+            )
+        };
+
+        let store_enodev = TestStore::new();
+        let mut enodev_kernel = make_kernel(false, &store_enodev);
+        let resp = enodev_kernel.arm_sequence(&seq);
+        assert!(!resp.ok);
+        assert_eq!(resp.errno, PosixErrno::Enodev);
+        assert_eq!(resp.state, "S1");
+        assert!(!enodev_kernel.status().data.unwrap().armed);
+
+        let store_eacces = TestStore::new();
+        let mut eacces_kernel = make_kernel(true, &store_eacces);
+        let resp_eacces = eacces_kernel.arm_sequence(&seq);
+        assert!(!resp_eacces.ok);
+        assert_eq!(resp_eacces.errno, PosixErrno::Eacces);
+        assert_eq!(resp_eacces.state, "S1");
+        assert!(!eacces_kernel.status().data.unwrap().armed);
     }
 }

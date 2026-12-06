@@ -9,6 +9,21 @@ if (-not (Test-Path $PlatformRoot)) {
     throw "Platform root not found: $PlatformRoot"
 }
 
+$targetProcesses = @(
+    "adaptive-runner-v4",
+    "ar-sh",
+    "ar-probe",
+    "ar-vlm-compiler",
+    "ar-lint",
+    "ar-drvctl"
+)
+
+$running = Get-Process -Name $targetProcesses -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique
+if ($running) {
+    $list = ($running | Sort-Object) -join ", "
+    throw "Fail-Closed (file-lock guard): running target process(es) detected [$list]. Stop these processes before running sync-origin.ps1 to prevent Windows os error 5 file-lock failures."
+}
+
 Push-Location $PlatformRoot
 try {
     $dirty = git status --porcelain
@@ -46,7 +61,14 @@ $contractsDir = Join-Path $PlatformRoot "contracts"
 New-Item -ItemType Directory -Path $binDir, $contractsDir -Force | Out-Null
 
 $releaseDir = Join-Path $srcRoot "target\release"
-$binaries = @("adaptive-runner-v4.exe", "ar-sh.exe", "ar-vlm-compiler.exe")
+$binaries = @(
+    "adaptive-runner-v4.exe",
+    "ar-drvctl.exe",
+    "ar-lint.exe",
+    "ar-probe.exe",
+    "ar-sh.exe",
+    "ar-vlm-compiler.exe"
+)
 $hashes = @()
 
 foreach ($name in $binaries) {

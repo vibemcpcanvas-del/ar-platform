@@ -16,9 +16,9 @@ Lean repository map for `D:\ar-platform` (`gpt-6-luna` via `coarena`). Keep this
 - Fallback profiles (`.codex/config.toml`): `gpt-6.2-sol` (`medium`), `gpt-6.2-astra` (`high` / `xhigh`).
 
 ## Mandatory Verification Gate
-Before claiming any task or phase complete, run:
+Before claiming any task or phase complete, run (use `py -3` or non-WindowsApps `python` on Windows to avoid Store `python3` alias hangs):
 ~~~bash
-python scripts/verify_workspace.py --strict
+py -3 scripts/verify_workspace.py --strict
 git diff --check
 ~~~
 And in `src/` + `SDK/`:

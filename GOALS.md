@@ -17,3 +17,6 @@
 - Zero-trust validation for untrusted inputs, `ActionSequenceV1` schemas (`additionalProperties: false`), and external boundaries.
 - Preserve physical `Caps Lock` arming, `ESC` immediate abort, `HWND` focus-match enforcement, and secret masking.
 - No secrets, tokens, or credentials committed to repository files or logs.
+- **Tiered HITL (Human-in-the-Loop):**
+  - *Tier 1 (Autonomous):* User-space `src/` edits, unit/integration tests, and `SDK/sync-origin.ps1` local build/deploy verification run autonomously end-to-end.
+  - *Tier 2 (Explicit Approval Required):* `driver/` KMDF kernel changes, Windows Registry / filter driver installation, and remote `git push` require explicit human approval.

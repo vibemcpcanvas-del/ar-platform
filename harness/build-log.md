@@ -8,6 +8,7 @@ Source of truth for observed implementation progress and verification evidence. 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Phase 00 — Repository Foundation & Harness Integration | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `verify_workspace.py --strict --json` ok=true (0 errors); `git diff --check` exit 0; `cargo test --workspace` 49 passed / 0 warnings; `cargo build --release --workspace` 0 warnings; `SDK/catalog.ps1 --json` all_ok=true (3/3 PASS) | None |
 | Phase 01 — Standalone GNU Tool `ar-probe` | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 55 passed / 0 warnings (`ar-probe`: 6); `cargo build --release --workspace` 0 warnings; `deploy.ps1` sha256=`fc03606537c7b4737db519041f7ba1044598088b29baeee0bbeef27565b4fcbe`; `SDK/catalog.ps1 --json` all_ok=true (4/4 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
+| Phase 02 — `ar-lint`, `ar-drvctl`, `DryRunRecordingKernel` & Windows Harness | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 64 passed / 0 warnings (`ar-lint`: 4, `ar-drvctl`: 3, `ar-posix`: 7, `adaptive-runner-v4`: 30); `cargo build --release --workspace` 0 warnings; `deploy.ps1` `ar-lint` sha256=`e1f3f1308f7fa2491512eaa1e8e57ab596955ff30bc35cf28a559a62ba8ebe0a`, `ar-drvctl` sha256=`dca2f01a0ea463a3378cc8753b101a1645e5f019d8711372002e3a8444d8c662`; `SDK/catalog.ps1 --json` all_ok=true (6/6 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 
 ## Activity Log
 
@@ -26,3 +27,12 @@ Source of truth for observed implementation progress and verification evidence. 
   - `src\ar-probe\deploy.ps1` -> `bin/ar-probe.exe` deployed (`sha256=fc03606537c7b4737db519041f7ba1044598088b29baeee0bbeef27565b4fcbe`) & `contracts/checksums.sha256` updated
   - `SDK/catalog.ps1 --json` -> `all_ok: true` (4/4 `PASS`: `adaptive-runner-v4`, `ar-probe`, `ar-sh`, `ar-vlm-compiler`)
   - `bin/ar-probe.exe --contract` (exit 0), `bin/ar-probe.exe windows` (exit 0), `bin/ar-probe.exe inspect --hwnd 0x0` (exit 22, structured `ar-posix.v1` error JSON on stderr)
+
+- **2026-12-07 (Phase 02):** Aligned Windows `python3` Store alias avoidance (`.git/hooks/pre-commit`, `AGENTS.md`, `GEMINI.md`, `PROMPTS.md`, `bootstrap_codex_workspace.py`), codified Tiered HITL (`GOALS.md`, `PROMPTS.md`), sanitized `hihi/SKILL.md` for public repo hygiene, added process-lock guard + 6-binary sync to `SDK/sync-origin.ps1`, implemented `DryRunRecordingKernel` (`src/ar-posix/src/lib.rs`) + Fail-Closed driver test (`ar_posix_adapter.rs`), and implemented `ar-lint` & `ar-drvctl` with schemas and manifests.
+- **2026-12-07 (Phase 02 Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> 64 passed, 0 failed, 0 warnings (`adaptive-runner-v4`: 30, `ar_filter_installer`: 5, `ar_sh`: 3, `ar-drvctl`: 3, `ar-lint`: 4, `ar-posix`: 7, `ar-probe`: 6, `ar-vlm-compiler`: 5, `cli`: 1)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `src\ar-lint\deploy.ps1` -> `bin/ar-lint.exe` (`sha256=e1f3f1308f7fa2491512eaa1e8e57ab596955ff30bc35cf28a559a62ba8ebe0a`)
+  - `src\ar-drvctl\deploy.ps1` -> `bin/ar-drvctl.exe` (`sha256=dca2f01a0ea463a3378cc8753b101a1645e5f019d8711372002e3a8444d8c662`)
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (**6/6 PASS**)
+  - `bin/ar-drvctl.exe status` (exit 0), `bin/ar-drvctl.exe --contract` (exit 0), `bin/ar-lint.exe --contract` (exit 0), `bin/ar-lint.exe` on `wait_ms(0)` (exit 22, structured `LintErrorOutput` on stderr)

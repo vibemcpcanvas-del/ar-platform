@@ -1,0 +1,28 @@
+name = "ar-lint"
+binary = "bin/ar-lint.exe"
+role = "Fail-Closed static ActionSequenceV1 pre-flight linter"
+contract = "contracts/ar-lint.v1.schema.json"
+
+[io]
+stdin = "ActionSequenceV1 JSON when `--file` is not specified"
+stdout = "ar-posix.v1 JSON (`LintPassOutput` | `LintContractOutput`)"
+stderr = "ar-posix.v1 error JSON (`LintErrorOutput`) with violation details"
+
+[commands.lint]
+args = []
+optional_args = ["--file <PATH>", "--min-span <U16>"]
+stdout_schema = "contracts/ar-lint.v1.schema.json#/$defs/LintPassOutput"
+
+[commands.contract]
+args = ["--contract"]
+stdout_schema = "contracts/ar-lint.v1.schema.json#/$defs/LintContractOutput"
+
+[constraints]
+kernel_coupling = false
+ime_policy_emission = false
+normalized_coordinates = "0..=1000"
+min_dwell_ms = 35
+
+[errno]
+ok = 0
+einval = 22
