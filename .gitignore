@@ -1,4 +1,6 @@
+bin/*.exe
 target/
 state/
 *.pdb
+.env*
 node_modules/
