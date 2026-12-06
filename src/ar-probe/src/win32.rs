@@ -1,0 +1,332 @@
+#![cfg(windows)]
+
+use crate::core::{
+    format_hwnd, PixelRect, ProbeBackend, ProbeError, ProbeWindowInfo,
+};
+use std::ffi::c_void;
+use std::mem::size_of;
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
+    HGDIOBJ, SRCCOPY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClientRect, GetForegroundWindow, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+};
+
+struct WindowDcGuard {
+    hwnd: HWND,
+    hdc: HDC,
+}
+
+impl WindowDcGuard {
+    fn acquire(hwnd: HWND) -> Result<Self, ProbeError> {
+        let hdc = unsafe { GetDC(Some(hwnd)) };
+        if hdc.is_invalid() {
+            return Err(ProbeError::eacces(format!(
+                "GetDC failed for HWND {}",
+                format_hwnd(hwnd.0 as usize as u64)
+            )));
+        }
+        Ok(Self { hwnd, hdc })
+    }
+}
+
+impl Drop for WindowDcGuard {
+    fn drop(&mut self) {
+        if !self.hdc.is_invalid() {
+            unsafe {
+                let _ = ReleaseDC(Some(self.hwnd), self.hdc);
+            }
+        }
+    }
+}
+
+struct CompatibleDcGuard {
+    hdc: HDC,
+}
+
+impl CompatibleDcGuard {
+    fn create(source: HDC) -> Result<Self, ProbeError> {
+        let hdc = unsafe { CreateCompatibleDC(Some(source)) };
+        if hdc.is_invalid() {
+            return Err(ProbeError::enodev("CreateCompatibleDC failed"));
+        }
+        Ok(Self { hdc })
+    }
+}
+
+impl Drop for CompatibleDcGuard {
+    fn drop(&mut self) {
+        if !self.hdc.is_invalid() {
+            unsafe {
+                let _ = DeleteDC(self.hdc);
+            }
+        }
+    }
+}
+
+struct BitmapGuard {
+    hbitmap: HBITMAP,
+}
+
+impl Drop for BitmapGuard {
+    fn drop(&mut self) {
+        if !self.hbitmap.is_invalid() {
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(self.hbitmap.0));
+            }
+        }
+    }
+}
+
+struct SelectedObjectGuard {
+    hdc: HDC,
+    prev: HGDIOBJ,
+}
+
+impl SelectedObjectGuard {
+    fn select(hdc: HDC, obj: HGDIOBJ) -> Result<Self, ProbeError> {
+        let prev = unsafe { SelectObject(hdc, obj) };
+        if prev.is_invalid() {
+            return Err(ProbeError::enodev("SelectObject failed"));
+        }
+        Ok(Self { hdc, prev })
+    }
+}
+
+impl Drop for SelectedObjectGuard {
+    fn drop(&mut self) {
+        if !self.hdc.is_invalid() && !self.prev.is_invalid() {
+            unsafe {
+                let _ = SelectObject(self.hdc, self.prev);
+            }
+        }
+    }
+}
+
+pub struct Win32ProbeBackend;
+
+impl Win32ProbeBackend {
+    fn to_hwnd(raw: u64) -> Result<HWND, ProbeError> {
+        if raw == 0 {
+            return Err(ProbeError::einval("HWND 0x0 is invalid"));
+        }
+        let hwnd = HWND(raw as usize as *mut c_void);
+        if unsafe { !IsWindow(Some(hwnd)).as_bool() } {
+            return Err(ProbeError::enodev(format!(
+                "HWND {} is not a valid window",
+                format_hwnd(raw)
+            )));
+        }
+        Ok(hwnd)
+    }
+
+    fn read_window_info(hwnd: HWND, fg_raw: u64) -> Result<ProbeWindowInfo, ProbeError> {
+        let raw = hwnd.0 as usize as u64;
+        if unsafe { !IsWindowVisible(hwnd).as_bool() } {
+            return Err(ProbeError::enodev(format!(
+                "HWND {} is not visible",
+                format_hwnd(raw)
+            )));
+        }
+        if unsafe { IsIconic(hwnd).as_bool() } {
+            return Err(ProbeError::einval(format!(
+                "HWND {} is minimized (IsIconic)",
+                format_hwnd(raw)
+            )));
+        }
+
+        let mut pid: u32 = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid == 0 {
+            return Err(ProbeError::eacces(format!(
+                "HWND {} process ID unavailable",
+                format_hwnd(raw)
+            )));
+        }
+
+        let title = read_window_title(hwnd);
+
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(hwnd, &mut rect) }.map_err(|e| {
+            ProbeError::eacces(format!(
+                "GetClientRect failed for HWND {}: {e}",
+                format_hwnd(raw)
+            ))
+        })?;
+
+        let mut origin = POINT {
+            x: rect.left,
+            y: rect.top,
+        };
+        let _ = unsafe { ClientToScreen(hwnd, &mut origin) };
+
+        let client_rect = PixelRect::from_ltrb(rect.left, rect.top, rect.right, rect.bottom)?;
+
+        Ok(ProbeWindowInfo {
+            hwnd: format_hwnd(raw),
+            pid,
+            title,
+            client_rect,
+            is_foreground: raw == fg_raw,
+        })
+    }
+
+    fn capture_bgra_rect(&self, hwnd_raw: u64, rect: PixelRect) -> Result<Vec<u8>, ProbeError> {
+        let hwnd = Self::to_hwnd(hwnd_raw)?;
+        if unsafe { IsIconic(hwnd).as_bool() } {
+            return Err(ProbeError::einval(format!(
+                "HWND {} is minimized (IsIconic)",
+                format_hwnd(hwnd_raw)
+            )));
+        }
+
+        let width = rect.width as i32;
+        let height = rect.height as i32;
+        if width <= 0 || height <= 0 {
+            return Err(ProbeError::einval("capture rect must have positive area"));
+        }
+
+        let win_dc = WindowDcGuard::acquire(hwnd)?;
+        let mem_dc = CompatibleDcGuard::create(win_dc.hdc)?;
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                // Top-down DIB so row 0 is the top of the captured rect
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut bits_ptr: *mut c_void = std::ptr::null_mut();
+        let hbitmap = unsafe {
+            CreateDIBSection(
+                Some(mem_dc.hdc),
+                &bmi,
+                DIB_RGB_COLORS,
+                &mut bits_ptr,
+                None,
+                0,
+            )
+        }
+        .map_err(|e| ProbeError::enodev(format!("CreateDIBSection failed: {e}")))?;
+
+        let bitmap_guard = BitmapGuard { hbitmap };
+        if bits_ptr.is_null() {
+            return Err(ProbeError::enodev("CreateDIBSection returned null buffer"));
+        }
+
+        let _selected =
+            SelectedObjectGuard::select(mem_dc.hdc, HGDIOBJ(bitmap_guard.hbitmap.0))?;
+
+        unsafe {
+            BitBlt(
+                mem_dc.hdc,
+                0,
+                0,
+                width,
+                height,
+                Some(win_dc.hdc),
+                rect.left,
+                rect.top,
+                SRCCOPY,
+            )
+        }
+        .map_err(|e| ProbeError::enodev(format!("BitBlt failed: {e}")))?;
+
+        let byte_len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or_else(|| ProbeError::einval("capture buffer size overflow"))?;
+
+        let slice = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, byte_len) };
+        Ok(slice.to_vec())
+    }
+}
+
+fn read_window_title(hwnd: HWND) -> String {
+    let len = unsafe { GetWindowTextLengthW(hwnd) };
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; (len as usize) + 1];
+    let copied = unsafe { GetWindowTextW(hwnd, &mut buf) };
+    if copied <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..copied as usize])
+}
+
+struct EnumState {
+    fg_raw: u64,
+    needle: Option<String>,
+    windows: Vec<ProbeWindowInfo>,
+}
+
+unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let state = &mut *(lparam.0 as *mut EnumState);
+    if let Ok(info) = Win32ProbeBackend::read_window_info(hwnd, state.fg_raw) {
+        let matched = match &state.needle {
+            Some(sub) => info.title.to_lowercase().contains(sub),
+            None => true,
+        };
+        if matched {
+            state.windows.push(info);
+        }
+    }
+    BOOL(1)
+}
+
+impl ProbeBackend for Win32ProbeBackend {
+    fn list_windows(&self, title_contains: Option<&str>) -> Result<Vec<ProbeWindowInfo>, ProbeError> {
+        let fg_raw = unsafe { GetForegroundWindow() }.0 as usize as u64;
+        let mut state = EnumState {
+            fg_raw,
+            needle: title_contains.map(str::to_lowercase),
+            windows: Vec::new(),
+        };
+        let _ = unsafe {
+            EnumWindows(
+                Some(enum_windows_proc),
+                LPARAM(&mut state as *mut EnumState as isize),
+            )
+        };
+        Ok(state.windows)
+    }
+
+    fn inspect_window(&self, hwnd_raw: u64) -> Result<ProbeWindowInfo, ProbeError> {
+        let hwnd = Self::to_hwnd(hwnd_raw)?;
+        let fg_raw = unsafe { GetForegroundWindow() }.0 as usize as u64;
+        Self::read_window_info(hwnd, fg_raw)
+    }
+
+    fn sample_point(
+        &self,
+        hwnd_raw: u64,
+        client_x: i32,
+        client_y: i32,
+    ) -> Result<(u8, u8, u8), ProbeError> {
+        let rect = PixelRect::from_ltrb(client_x, client_y, client_x + 1, client_y + 1)?;
+        let bgra = self.capture_bgra_rect(hwnd_raw, rect)?;
+        if bgra.len() < 4 {
+            return Err(ProbeError::enodev("point capture returned empty buffer"));
+        }
+        Ok((bgra[2], bgra[1], bgra[0]))
+    }
+
+    fn capture_region(&self, hwnd_raw: u64, rect: PixelRect) -> Result<Vec<u8>, ProbeError> {
+        self.capture_bgra_rect(hwnd_raw, rect)
+    }
+}

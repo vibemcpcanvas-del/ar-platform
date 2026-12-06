@@ -1,0 +1,34 @@
+name = "ar-probe"
+binary = "bin/ar-probe.exe"
+role = "Fail-Closed window HWND, focus, normalized pixel color, and region SHA-256 observer"
+contract = "contracts/ar-probe.v1.schema.json"
+
+[io]
+stdin = "none"
+stdout = "ar-posix.v1 JSON (`ProbeWindowsOutput` | `ProbeInspectOutput` | `ProbeContractOutput`)"
+stderr = "ar-posix.v1 error JSON (`ProbeErrorOutput`) and diagnostics"
+
+[commands.windows]
+args = ["windows"]
+optional_args = ["--title-contains <STR>"]
+stdout_schema = "contracts/ar-probe.v1.schema.json#/$defs/ProbeWindowsOutput"
+
+[commands.inspect]
+args = ["inspect", "--hwnd", "<DECIMAL_OR_0xHEX>"]
+optional_args = ["--rel-point <x,y>", "--rel-rect <x,y,w,h>"]
+stdout_schema = "contracts/ar-probe.v1.schema.json#/$defs/ProbeInspectOutput"
+
+[commands.contract]
+args = ["--contract"]
+stdout_schema = "contracts/ar-probe.v1.schema.json#/$defs/ProbeContractOutput"
+
+[constraints]
+kernel_coupling = false
+ime_policy_emission = false
+normalized_coordinates = "0..=1000"
+
+[errno]
+ok = 0
+eacces = 13
+enodev = 19
+einval = 22

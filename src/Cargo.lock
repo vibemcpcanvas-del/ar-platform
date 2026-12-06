@@ -72,6 +72,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ar-probe"
+version = "0.1.0"
+dependencies = [
+ "ar-posix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "ar-vlm-compiler"
 version = "0.3.0"
 dependencies = [

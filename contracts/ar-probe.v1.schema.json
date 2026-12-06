@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-probe.v1.schema.json",
+  "title": "ArProbeV1",
+  "description": "Fail-Closed window HWND, focus, normalized pixel color, and region SHA-256 observer contract under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/ProbeWindowsOutput" },
+    { "$ref": "#/$defs/ProbeInspectOutput" },
+    { "$ref": "#/$defs/ProbeContractOutput" },
+    { "$ref": "#/$defs/ProbeErrorOutput" }
+  ],
+  "$defs": {
+    "PixelRect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "right", "bottom", "width", "height"],
+      "properties": {
+        "left": { "type": "integer" },
+        "top": { "type": "integer" },
+        "right": { "type": "integer" },
+        "bottom": { "type": "integer" },
+        "width": { "type": "integer", "minimum": 0 },
+        "height": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ProbeWindowInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hwnd", "pid", "title", "client_rect", "is_foreground"],
+      "properties": {
+        "hwnd": { "type": "string", "pattern": "^0x[0-9A-F]+$" },
+        "pid": { "type": "integer", "minimum": 0 },
+        "title": { "type": "string" },
+        "client_rect": { "$ref": "#/$defs/PixelRect" },
+        "is_foreground": { "type": "boolean" }
+      }
+    },
+    "PointSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rel_x", "rel_y", "client_x", "client_y", "hex_color", "r", "g", "b"],
+      "properties": {
+        "rel_x": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "rel_y": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "client_x": { "type": "integer", "minimum": 0 },
+        "client_y": { "type": "integer", "minimum": 0 },
+        "hex_color": { "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+        "r": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "g": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "b": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    },
+    "RegionDigest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rel_x",
+        "rel_y",
+        "rel_w",
+        "rel_h",
+        "client_rect",
+        "sha256",
+        "avg_r",
+        "avg_g",
+        "avg_b",
+        "avg_luminance",
+        "pixel_count"
+      ],
+      "properties": {
+        "rel_x": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "rel_y": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "rel_w": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "rel_h": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "client_rect": { "$ref": "#/$defs/PixelRect" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "avg_r": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_g": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_b": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_luminance": { "type": "number", "minimum": 0, "maximum": 255 },
+        "pixel_count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ProbeWindowsOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "windows"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "windows" },
+        "windows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ProbeWindowInfo" }
+        }
+      }
+    },
+    "ProbeInspectOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "command", "window"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "inspect" },
+        "window": { "$ref": "#/$defs/ProbeWindowInfo" },
+        "point": {
+          "oneOf": [
+            { "$ref": "#/$defs/PointSample" },
+            { "type": "null" }
+          ]
+        },
+        "region": {
+          "oneOf": [
+            { "$ref": "#/$defs/RegionDigest" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "ProbeContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "tool",
+        "tool_version",
+        "contract_path",
+        "schema_sha256",
+        "schema"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-probe" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-probe.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "ProbeErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "error"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": {
+          "type": "string",
+          "enum": ["ok", "eintr", "eacces", "efocus", "enodev", "einval"]
+        },
+        "error": { "type": "string", "minLength": 1 },
+        "hint": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

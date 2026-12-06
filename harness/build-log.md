@@ -7,6 +7,7 @@ Source of truth for observed implementation progress and verification evidence. 
 | Phase | Status | Branch | Started | Completed | Evidence | Blockers |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Phase 00 — Repository Foundation & Harness Integration | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `verify_workspace.py --strict --json` ok=true (0 errors); `git diff --check` exit 0; `cargo test --workspace` 49 passed / 0 warnings; `cargo build --release --workspace` 0 warnings; `SDK/catalog.ps1 --json` all_ok=true (3/3 PASS) | None |
+| Phase 01 — Standalone GNU Tool `ar-probe` | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 55 passed / 0 warnings (`ar-probe`: 6); `cargo build --release --workspace` 0 warnings; `deploy.ps1` sha256=`fc03606537c7b4737db519041f7ba1044598088b29baeee0bbeef27565b4fcbe`; `SDK/catalog.ps1 --json` all_ok=true (4/4 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 
 ## Activity Log
 
@@ -17,3 +18,11 @@ Source of truth for observed implementation progress and verification evidence. 
   - `RUSTFLAGS="-D warnings" cargo test --workspace` -> 49 passed, 0 failed, 0 warnings (`adaptive-runner-v4`: 29, `ar_filter_installer`: 5, `ar_sh`: 3, `ar-posix`: 6, `ar-vlm-compiler`: 5, `cli`: 1)
   - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
   - `SDK/catalog.ps1 --json` -> `all_ok: true` (`adaptive-runner-v4`, `ar-sh`, `ar-vlm-compiler` all `PASS`)
+
+- **2026-12-07 (Phase 01):** Implemented `ar-probe` (`src/ar-probe/src/core.rs`, `win32.rs`, `main.rs`, `deploy.ps1`), `contracts/ar-probe.v1.schema.json`, `manifests/ar-probe.toml`, and `harness/build/phase-01-ar-probe.md`.
+- **2026-12-07 (Phase 01 Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> 55 passed, 0 failed, 0 warnings (`adaptive-runner-v4`: 29, `ar_filter_installer`: 5, `ar_sh`: 3, `ar-posix`: 6, `ar-probe`: 6, `ar-vlm-compiler`: 5, `cli`: 1)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `src\ar-probe\deploy.ps1` -> `bin/ar-probe.exe` deployed (`sha256=fc03606537c7b4737db519041f7ba1044598088b29baeee0bbeef27565b4fcbe`) & `contracts/checksums.sha256` updated
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (4/4 `PASS`: `adaptive-runner-v4`, `ar-probe`, `ar-sh`, `ar-vlm-compiler`)
+  - `bin/ar-probe.exe --contract` (exit 0), `bin/ar-probe.exe windows` (exit 0), `bin/ar-probe.exe inspect --hwnd 0x0` (exit 22, structured `ar-posix.v1` error JSON on stderr)
