@@ -25,11 +25,17 @@ ar-drvctl (driver/service readiness)
 ## Repository Layout
 - `src/`: Unified Cargo workspace (`ar-posix`, `ar-probe`, `ar-lint`, `ar-drvctl`, `ar-humanizer`, `ar-run`, `adaptive-runner-v4`, `ar-vlm-compiler`).
 - `bin/`: Locally deployed release binaries (excluded from Git via `.gitignore`).
-- `contracts/`: `ar-posix.v1.schema.json`, per-tool `*.v1.schema.json`, `catalog.v1.json`, and `checksums.sha256`.
+- `contracts/`: `ar-posix.v1.schema.json`, per-tool `*.v1.schema.json`, `ar-sensor-profile.v1.schema.json`, `ar-recipe-fsm.v1.schema.json`, `contracts/profiles/`, and `checksums.sha256`.
 - `manifests/`: Per-tool `.toml` I/O and contract descriptors.
-- `recipes/`: Standard PowerShell execution recipes (`run-vlm-task.ps1`, `open-studio.ps1`).
-- `SDK/`: Scaffolding, catalog integrity, origin-sync, and soak verification automation.
+- `state/sequences/local-test-loop/`: Atomic 2–4s `ar-posix.v1` action blocks (`nav_move_right.json`, `nav_move_left.json`, `nav_unstuck_jump.json`, `deploy_periodic_skill.json`).
+- `recipes/`: 3-layer declarative runtime (`recipes/lib/RecipeCore.ps1`, `closed-loop-sample.ps1`, `run-vlm-task.ps1`, `open-studio.ps1`).
+- `SDK/`: Scaffolding, catalog integrity, origin-sync, soak, ROI calibration (`calibrate-roi.ps1`), and recipe FSM regression (`verify-recipe-fsm.ps1`).
 - `harness/`, `.codex/`, `.agents/`, `plugins/`, `scripts/`: Engineering harness, pre-commit verifier, and 5 core governance skills (`Tiered HITL`).
+
+## 3-Layer Declarative Recipe Architecture
+- **Layer 1 — Sensor Profile (`contracts/profiles/*.profile.json`)**: `ar-sensor-profile.v1` defines target window geometry, `PerMonitorV2` DPI, `bitblt_with_printwindow_fallback`, ROI coordinates (`0..=1000`), and debounce thresholds. Use `SDK/calibrate-roi.ps1 -TitleContains "<title>" -Name "<roi>" -Rect "x,y,w,h"` to capture baseline hashes and hex colors.
+- **Layer 2 — Priority FSM & Atomic Blocks (`contracts/profiles/*.fsm.json`, `state/sequences/`)**: `ar-recipe-fsm.v1` enforces `P0` (0-tick focus/resolution/DPI halt, 2-tick modal -> `S9`) > `P1` (3-tick rune/threat -> HITL pause, zero auto-CAPTCHA) > `P2` (stuck recovery `<= 2` -> `S9`) > `P3` (periodic skill + pre-condition coord guard + quickslot verify) > `P4` (boundary patrol).
+- **Layer 3 — Shared Closed-Loop Runtime (`recipes/lib/RecipeCore.ps1`)**: Validates schemas, gates driver readiness via `ar-drvctl status --strict` (unless `-DryRun`), and pipes every block through `ar-humanizer | ar-lint | ar-run`. Verify all 5 fault-injection scenarios with `SDK/verify-recipe-fsm.ps1`.
 
 ## Core SDK Scripts
 - **Sync & Rebuild from Origin (`SDK/sync-origin.ps1`):**

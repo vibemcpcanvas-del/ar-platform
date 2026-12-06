@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-recipe-fsm.v1.schema.json",
+  "title": "ArRecipeFsmV1",
+  "description": "Layer 2 5-tier priority closed-loop FSM contract under ar-posix.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "recipe_id", "sequence_dir", "priorities", "edge_case_guards"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "ar-recipe-fsm.v1" },
+    "recipe_id": { "type": "string", "minLength": 1 },
+    "sequence_dir": { "type": "string", "minLength": 1 },
+    "priorities": { "$ref": "#/$defs/PriorityRules" },
+    "edge_case_guards": { "$ref": "#/$defs/EdgeCaseGuards" }
+  },
+  "$defs": {
+    "PriorityRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["P0", "P1", "P2", "P3", "P4"],
+      "properties": {
+        "P0": { "$ref": "#/$defs/P0Rule" },
+        "P1": { "$ref": "#/$defs/P1Rule" },
+        "P2": { "$ref": "#/$defs/P2Rule" },
+        "P3": { "$ref": "#/$defs/P3Rule" },
+        "P4": { "$ref": "#/$defs/P4Rule" }
+      }
+    },
+    "P0Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "focus_loss_ticks",
+        "resolution_dpi_change_ticks",
+        "modal_debounce_ticks",
+        "max_retries"
+      ],
+      "properties": {
+        "action": { "type": "string", "const": "halt_s9_hitl" },
+        "focus_loss_ticks": { "type": "integer", "const": 0 },
+        "resolution_dpi_change_ticks": { "type": "integer", "const": 0 },
+        "modal_debounce_ticks": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "max_retries": { "type": "integer", "const": 0 }
+      }
+    },
+    "P1Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "preempts", "debounce_ticks", "auto_captcha_solve"],
+      "properties": {
+        "action": { "type": "string", "const": "pause_hitl" },
+        "preempts": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["P2", "P3", "P4"] }
+        },
+        "debounce_ticks": { "type": "integer", "minimum": 2, "maximum": 5 },
+        "auto_captcha_solve": { "type": "boolean", "const": false }
+      }
+    },
+    "P2Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "stuck_cycles_threshold", "max_retries", "sequence_block"],
+      "properties": {
+        "action": { "type": "string", "const": "unstuck_recover_or_s9" },
+        "stuck_cycles_threshold": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "max_retries": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "sequence_block": { "type": "string", "minLength": 1 }
+      }
+    },
+    "P3Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "interval_sec",
+        "pre_condition_coord_tolerance",
+        "max_post_verify_failures",
+        "sequence_block",
+        "quickslot_roi_id"
+      ],
+      "properties": {
+        "action": { "type": "string", "const": "periodic_skill_deploy" },
+        "interval_sec": { "type": "integer", "minimum": 1 },
+        "pre_condition_coord_tolerance": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "max_post_verify_failures": { "type": "integer", "minimum": 1, "maximum": 2 },
+        "sequence_block": { "type": "string", "minLength": 1 },
+        "quickslot_roi_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "P4Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "move_right_block",
+        "move_left_block",
+        "minimap_roi_id",
+        "left_bound",
+        "right_bound"
+      ],
+      "properties": {
+        "action": { "type": "string", "const": "patrol_boundary_loop" },
+        "move_right_block": { "type": "string", "minLength": 1 },
+        "move_left_block": { "type": "string", "minLength": 1 },
+        "minimap_roi_id": { "type": "string", "minLength": 1 },
+        "left_bound": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "right_bound": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
+    "EdgeCaseGuards": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "p1_preempts_p3",
+        "pre_deploy_coord_guard",
+        "resolution_dpi_watchdog",
+        "asymmetric_debouncing"
+      ],
+      "properties": {
+        "p1_preempts_p3": { "type": "boolean", "const": true },
+        "pre_deploy_coord_guard": { "type": "boolean", "const": true },
+        "resolution_dpi_watchdog": { "type": "boolean", "const": true },
+        "asymmetric_debouncing": { "type": "boolean", "const": true }
+      }
+    }
+  }
+}

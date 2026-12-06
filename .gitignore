@@ -1,7 +1,10 @@
 # ar-platform runtime & build exclusions
 bin/*.exe
 target/
-state/
+state/*
+!state/sequences/
+state/sequences/*
+!state/sequences/local-test-loop/
 *.pdb
 node_modules/
 

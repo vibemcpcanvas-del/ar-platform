@@ -1,0 +1,11 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "local-test-nav-right",
+  "name": "Navigate Right Patrol Block",
+  "ops": [
+    { "op": "key_down", "make_code": 77 },
+    { "op": "wait_ms", "ms": 480 },
+    { "op": "key_up", "make_code": 77 },
+    { "op": "wait_ms", "ms": 120 }
+  ]
+}

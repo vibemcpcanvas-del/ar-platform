@@ -1,0 +1,13 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "local-test-deploy-skill",
+  "name": "Periodic Skill Deploy With KeyUp(UP) Leading Guard",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 45 },
+    { "op": "key_down", "make_code": 30 },
+    { "op": "wait_ms", "ms": 75 },
+    { "op": "key_up", "make_code": 30 },
+    { "op": "wait_ms", "ms": 220 }
+  ]
+}

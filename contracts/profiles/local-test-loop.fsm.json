@@ -1,0 +1,48 @@
+{
+  "schema_version": "ar-recipe-fsm.v1",
+  "recipe_id": "local-test-loop",
+  "sequence_dir": "state/sequences/local-test-loop",
+  "priorities": {
+    "P0": {
+      "action": "halt_s9_hitl",
+      "focus_loss_ticks": 0,
+      "resolution_dpi_change_ticks": 0,
+      "modal_debounce_ticks": 2,
+      "max_retries": 0
+    },
+    "P1": {
+      "action": "pause_hitl",
+      "preempts": ["P2", "P3", "P4"],
+      "debounce_ticks": 3,
+      "auto_captcha_solve": false
+    },
+    "P2": {
+      "action": "unstuck_recover_or_s9",
+      "stuck_cycles_threshold": 3,
+      "max_retries": 2,
+      "sequence_block": "nav_unstuck_jump.json"
+    },
+    "P3": {
+      "action": "periodic_skill_deploy",
+      "interval_sec": 60,
+      "pre_condition_coord_tolerance": 25,
+      "max_post_verify_failures": 2,
+      "sequence_block": "deploy_periodic_skill.json",
+      "quickslot_roi_id": "quickslot_roi"
+    },
+    "P4": {
+      "action": "patrol_boundary_loop",
+      "move_right_block": "nav_move_right.json",
+      "move_left_block": "nav_move_left.json",
+      "minimap_roi_id": "minimap_roi",
+      "left_bound": 200,
+      "right_bound": 800
+    }
+  },
+  "edge_case_guards": {
+    "p1_preempts_p3": true,
+    "pre_deploy_coord_guard": true,
+    "resolution_dpi_watchdog": true,
+    "asymmetric_debouncing": true
+  }
+}

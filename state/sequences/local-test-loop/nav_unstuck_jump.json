@@ -1,0 +1,13 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "local-test-unstuck-jump",
+  "name": "Unstuck Jump Recovery Block",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 45 },
+    { "op": "key_down", "make_code": 57 },
+    { "op": "wait_ms", "ms": 110 },
+    { "op": "key_up", "make_code": 57 },
+    { "op": "wait_ms", "ms": 180 }
+  ]
+}

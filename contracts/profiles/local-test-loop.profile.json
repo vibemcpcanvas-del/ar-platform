@@ -1,0 +1,59 @@
+{
+  "schema_version": "ar-sensor-profile.v1",
+  "profile_id": "local-test-loop",
+  "target_window": {
+    "title_contains": "ar-recipe-test-window",
+    "expected_width": 400,
+    "expected_height": 300,
+    "expected_dpi": 96
+  },
+  "dpi_policy": "PerMonitorV2",
+  "capture_mode": "bitblt_with_printwindow_fallback",
+  "rois": [
+    {
+      "id": "minimap_roi",
+      "rect": { "left": 20, "top": 20, "right": 180, "bottom": 120 },
+      "role": "minimap",
+      "debounce_ticks": 1,
+      "expected_hex": null,
+      "baseline_sha256": null
+    },
+    {
+      "id": "modal_roi",
+      "rect": { "left": 300, "top": 300, "right": 700, "bottom": 700 },
+      "role": "modal",
+      "debounce_ticks": 2,
+      "expected_hex": null,
+      "baseline_sha256": null
+    },
+    {
+      "id": "rune_roi",
+      "rect": { "left": 250, "top": 100, "right": 750, "bottom": 260 },
+      "role": "rune",
+      "debounce_ticks": 3,
+      "expected_hex": null,
+      "baseline_sha256": null
+    },
+    {
+      "id": "quickslot_roi",
+      "rect": { "left": 700, "top": 820, "right": 960, "bottom": 960 },
+      "role": "quickslot",
+      "debounce_ticks": 1,
+      "expected_hex": null,
+      "baseline_sha256": null
+    },
+    {
+      "id": "watchdog_roi",
+      "rect": { "left": 0, "top": 0, "right": 100, "bottom": 100 },
+      "role": "watchdog",
+      "debounce_ticks": 3,
+      "expected_hex": null,
+      "baseline_sha256": null
+    }
+  ],
+  "thresholds": {
+    "max_stuck_cycles": 3,
+    "loop_interval_ms": 2000,
+    "max_runtime_minutes": 30
+  }
+}

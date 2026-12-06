@@ -18,3 +18,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 5. **Phase 04 — Long-Run Soak, GDI Leak Verification, Fault Injection Rehearsal & `v2.0.0` Release Readiness** (`harness/build/phase-04-soak-and-v2-release.md`)
    - Objective: Implement `SDK/verify-soak.ps1` (1,000-call `ar-probe` GDI/memory leak check, 100-cycle `ar-run --dry-run` closed-loop soak, 3-way fault-injection rehearsal), update `README.md` for the 8-tool architecture, pass all verification gates, and pause at the HITL gate before commit/`v2.0.0` tag/push.
    - Status: `Complete`
+6. **Phase 05 — 3-Layer Declarative Recipe Engine (`RecipeCore.ps1`), Sensor/FSM Contracts, ROI Calibration & Fault-Injection Regression** (`harness/build/phase-05-declarative-recipe-engine.md`)
+   - Objective: Implement `ar-sensor-profile.v1` and `ar-recipe-fsm.v1` contracts, sample profile/atomic blocks (`local-test-loop`), `recipes/lib/RecipeCore.ps1` (`P0`~`P4` asymmetric debouncing & pipe dispatcher), `recipes/closed-loop-sample.ps1`, `SDK/calibrate-roi.ps1`, and `SDK/verify-recipe-fsm.ps1` (5/5 scenarios), update `README.md`, and push to `origin/main`.
+   - Status: `Complete`
