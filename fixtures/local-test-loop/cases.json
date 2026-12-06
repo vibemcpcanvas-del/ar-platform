@@ -1,0 +1,27 @@
+{
+  "schema_version": "ar-fixture-cases.v1",
+  "recipe": "local-test-loop",
+  "cases": [
+    {
+      "id": "pos_active_center",
+      "image": "pos_active.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#1E3C5A",
+      "expect_hit": true
+    },
+    {
+      "id": "neg_inactive_blank",
+      "image": "neg_inactive.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#1E3C5A",
+      "expect_hit": false
+    },
+    {
+      "id": "neg_wrong_color",
+      "image": "neg_wrong_color.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#1E3C5A",
+      "expect_hit": false
+    }
+  ]
+}

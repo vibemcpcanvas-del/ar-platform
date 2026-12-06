@@ -2,15 +2,17 @@ use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel, PosixErrn
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::env;
-use std::fs;
-use std::io::{self, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const SCHEMA_VERSION: &str = "ar-posix.v1";
 const CONTRACT_PATH: &str = "contracts/ar-run.v1.schema.json";
 const CONTRACT_SCHEMA_JSON: &str = include_str!("../../../contracts/ar-run.v1.schema.json");
 const MAX_RETRIES_CAP: u8 = 3;
+const MAX_DIAGNOSTIC_PNGS: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -522,7 +524,88 @@ fn build_contract_output() -> Result<RunContractOutput, RunError> {
     })
 }
 
+fn resolve_diagnostics_dir() -> PathBuf {
+    env::var_os("AR_PLATFORM_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"D:\ar-platform"))
+        .join("state")
+        .join("diagnostics")
+}
+
+fn save_diagnostic_png_with_rotation(
+    diag_dir: &Path,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    timestamp_ms: u128,
+    max_files: usize,
+) -> Result<PathBuf, RunError> {
+    fs::create_dir_all(diag_dir).map_err(|e| {
+        RunError::circuit_break(
+            PosixErrno::Einval,
+            0,
+            format!("failed to create diagnostics dir `{}`: {e}", diag_dir.display()),
+        )
+    })?;
+    let filename = format!("err_{timestamp_ms}.png");
+    let out_path = diag_dir.join(filename);
+    let file = File::create(&out_path).map_err(|e| {
+        RunError::circuit_break(
+            PosixErrno::Einval,
+            0,
+            format!("failed to create diagnostic PNG `{}`: {e}", out_path.display()),
+        )
+    })?;
+    let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| {
+        RunError::circuit_break(PosixErrno::Einval, 0, format!("PNG header error: {e}"))
+    })?;
+    writer.write_image_data(rgba).map_err(|e| {
+        RunError::circuit_break(PosixErrno::Einval, 0, format!("PNG write error: {e}"))
+    })?;
+
+    let mut entries: Vec<PathBuf> = fs::read_dir(diag_dir)
+        .map_err(|e| {
+            RunError::circuit_break(PosixErrno::Einval, 0, format!("read_dir failed: {e}"))
+        })?
+        .filter_map(|e| e.ok().map(|ent| ent.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("err_") && n.ends_with(".png"))
+        })
+        .collect();
+    entries.sort();
+    if entries.len() > max_files {
+        let excess = entries.len() - max_files;
+        for old in entries.into_iter().take(excess) {
+            let _ = fs::remove_file(old);
+        }
+    }
+    Ok(out_path)
+}
+
+fn save_on_error_frame() {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    // 16x16 diagnostic marker PNG when invoked without live raw framebuffer
+    let rgba = vec![0x99u8; 16 * 16 * 4];
+    let _ = save_diagnostic_png_with_rotation(
+        &resolve_diagnostics_dir(),
+        16,
+        16,
+        &rgba,
+        ts,
+        MAX_DIAGNOSTIC_PNGS,
+    );
+}
+
 fn fail_and_exit(err: RunError) -> ! {
+    save_on_error_frame();
     let payload = RunErrorOutput {
         schema_version: SCHEMA_VERSION.to_string(),
         ok: false,
@@ -723,5 +806,27 @@ mod tests {
         assert_eq!(contract.schema_version, "ar-posix.v1");
         assert_eq!(contract.tool, "ar-run");
         assert_eq!(contract.schema_sha256.len(), 64);
+    }
+
+    #[test]
+    fn save_on_error_writes_png_and_rotates_to_20_files() {
+        let diag_dir = std::env::temp_dir().join(format!("ar-run-diag-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&diag_dir);
+        let rgba = vec![0x42u8; 4 * 4 * 4];
+        for i in 1..=25u128 {
+            let ts = 1_700_000_000_000u128 + i;
+            save_diagnostic_png_with_rotation(&diag_dir, 4, 4, &rgba, ts, MAX_DIAGNOSTIC_PNGS)
+                .unwrap();
+        }
+        let mut files: Vec<String> = fs::read_dir(&diag_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 20);
+        assert_eq!(files.first().unwrap(), "err_1700000000006.png");
+        assert_eq!(files.last().unwrap(), "err_1700000000025.png");
+        let _ = fs::remove_dir_all(&diag_dir);
     }
 }

@@ -107,6 +107,7 @@ name = "ar-probe"
 version = "0.1.0"
 dependencies = [
  "ar-posix",
+ "png",
  "serde",
  "serde_json",
  "sha2",
@@ -118,6 +119,7 @@ name = "ar-run"
 version = "0.1.0"
 dependencies = [
  "ar-posix",
+ "png",
  "serde",
  "serde_json",
  "sha2",

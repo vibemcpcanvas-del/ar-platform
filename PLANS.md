@@ -21,3 +21,9 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 6. **Phase 05 — 3-Layer Declarative Recipe Engine (`RecipeCore.ps1`), Sensor/FSM Contracts, ROI Calibration & Fault-Injection Regression** (`harness/build/phase-05-declarative-recipe-engine.md`)
    - Objective: Implement `ar-sensor-profile.v1` and `ar-recipe-fsm.v1` contracts, sample profile/atomic blocks (`local-test-loop`), `recipes/lib/RecipeCore.ps1` (`P0`~`P4` asymmetric debouncing & pipe dispatcher), `recipes/closed-loop-sample.ps1`, `SDK/calibrate-roi.ps1`, and `SDK/verify-recipe-fsm.ps1` (5/5 scenarios), update `README.md`, and push to `origin/main`.
    - Status: `Complete`
+7. **Phase 06A — ADR-001 Baseline, Offline `probe-frame`, `save_on_error`, Immutable Evaluator (`eval-recipe.ps1`) & `recipe-author` Skill** (`harness/build/phase-06a-probe-first-immutable-evaluator.md`)
+   - Objective: Lock `docs/ADR-001-orchestration-and-recipe-factory.md`, add `ar-probe probe-frame` & `ar-run` `save_on_error` ring buffer, create synthetic PNG fixtures & immutable `SDK/eval-recipe.ps1` with `verify_workspace.py` SHA-256 tamper guard, and mirror `recipe-author` skill.
+   - Status: `Complete`
+8. **Phase 06B — Resident Rust `statig` HSM + `ReactiveSequence` Behavior Tree (`ar-run`)** *(Pending Phase 06A)*
+   - Objective: Retire `RecipeCore.ps1` tick-loop into a single resident Rust `ar-run` engine (`statig` HSM + Behavior Tree + WGC primary capture pool) per ADR-001.
+   - Status: `Planned`

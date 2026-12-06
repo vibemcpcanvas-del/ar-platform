@@ -6,6 +6,7 @@ Emits actionable remediation instructions in error messages so Codex can self-co
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -161,6 +162,51 @@ def check_build_log_evidence(root: Path, findings: list[dict]) -> None:
                 )
 
 
+def check_immutable_evaluators(root: Path, findings: list[dict]) -> None:
+    checksum_path = root / "contracts/checksums.sha256"
+    if not checksum_path.is_file():
+        return
+    expected: dict[str, str] = {}
+    for line in checksum_path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^([0-9a-fA-F]{64})\s+(.+)$", line.strip())
+        if m:
+            expected[m.group(2).strip().replace("\\", "/")] = m.group(1).lower()
+
+    protected = [
+        "SDK/eval-recipe.ps1",
+        "fixtures/local-test-loop/cases.json",
+    ]
+    for rel in protected:
+        target = root / rel
+        if not target.is_file():
+            add_finding(
+                findings,
+                "error",
+                "immutable_evaluator_missing",
+                f"Protected evaluator/fixture missing: {rel}",
+                f"Restore `{rel}` before committing.",
+            )
+            continue
+        if rel not in expected:
+            add_finding(
+                findings,
+                "error",
+                "immutable_evaluator_unregistered",
+                f"Protected evaluator/fixture `{rel}` is missing from contracts/checksums.sha256.",
+                f"Register SHA-256 of `{rel}` in `contracts/checksums.sha256`.",
+            )
+            continue
+        actual_sha = hashlib.sha256(target.read_bytes()).hexdigest().lower()
+        if actual_sha != expected[rel]:
+            add_finding(
+                findings,
+                "error",
+                "immutable_evaluator_tamper",
+                f"SHA-256 mismatch for protected `{rel}` (expected {expected[rel]}, got {actual_sha}).",
+                f"Revert unauthorized edits to `{rel}` (evaluator/fixture modification is prohibited by ADR-001).",
+            )
+
+
 def check_git_diff(root: Path, findings: list[dict]) -> None:
     if not (root / ".git").exists():
         add_finding(
@@ -205,6 +251,7 @@ def main() -> int:
     check_config_toml(root, findings)
     check_marketplace_and_plugins(root, findings)
     check_build_log_evidence(root, findings)
+    check_immutable_evaluators(root, findings)
     check_git_diff(root, findings)
 
     errors = [f for f in findings if f["level"] == "error"]

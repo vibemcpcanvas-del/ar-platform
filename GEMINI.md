@@ -6,6 +6,7 @@ Lean repository map for `D:\ar-platform` (`gpt-6-luna` via `coarena`). Keep this
 - `GOALS.md`: outcomes, acceptance criteria, non-goals, and security invariants.
 - `PLANS.md`: ordered phase roadmap (ExecPlan).
 - `PROMPTS.md`: reusable phase entry, verification, and review prompts.
+- `docs/ADR-001-orchestration-and-recipe-factory.md`: permanent orchestration & recipe-factory baseline.
 - `SDK/PLATFORM_CONTRACT.md`: immutable `ar-posix.v1` tool ABI & isolation contract.
 - `harness/build/phase-<NN>-<slug>.md`: single-phase contract and Red/Green/Refactor plan.
 - `harness/build-log.md`: append-only observed execution and verification evidence.

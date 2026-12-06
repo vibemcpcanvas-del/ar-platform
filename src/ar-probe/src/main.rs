@@ -3,10 +3,13 @@
 mod win32;
 
 use crate::core::{
-    build_contract_output, parse_hwnd, run_inspect, run_windows, NormalizedPoint, NormalizedRegion,
-    ProbeBackend, ProbeError,
+    build_contract_output, parse_hwnd, probe_frame_rgba, run_inspect, run_windows,
+    NormalizedPoint, NormalizedRegion, ProbeBackend, ProbeError,
 };
 use std::env;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
 use std::process;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -18,6 +21,12 @@ enum Command {
         hwnd: u64,
         rel_point: Option<NormalizedPoint>,
         rel_region: Option<NormalizedRegion>,
+    },
+    ProbeFrame {
+        image: PathBuf,
+        rel_region: NormalizedRegion,
+        expected_hex: Option<String>,
+        expected_sha256: Option<String>,
     },
     Contract,
 }
@@ -105,8 +114,67 @@ where
                 rel_region,
             })
         }
+        "probe-frame" => {
+            let mut image: Option<PathBuf> = None;
+            let mut rel_region: Option<NormalizedRegion> = None;
+            let mut expected_hex: Option<String> = None;
+            let mut expected_sha256: Option<String> = None;
+
+            while let Some(arg) = iter.next() {
+                match arg.as_str() {
+                    "--cli" => {}
+                    "--image" => {
+                        let val = iter
+                            .next()
+                            .ok_or_else(|| ProbeError::einval("`--image` requires a PNG path"))?;
+                        image = Some(PathBuf::from(val));
+                    }
+                    "--rel-rect" => {
+                        let val = iter
+                            .next()
+                            .ok_or_else(|| ProbeError::einval("`--rel-rect` requires x,y,w,h"))?;
+                        rel_region = Some(NormalizedRegion::parse(&val)?);
+                    }
+                    "--expected-hex" => {
+                        let val = iter.next().ok_or_else(|| {
+                            ProbeError::einval("`--expected-hex` requires #RRGGBB")
+                        })?;
+                        expected_hex = Some(val);
+                    }
+                    "--expected-sha256" => {
+                        let val = iter.next().ok_or_else(|| {
+                            ProbeError::einval("`--expected-sha256` requires 64-hex digest")
+                        })?;
+                        expected_sha256 = Some(val);
+                    }
+                    other => {
+                        return Err(ProbeError::einval(format!(
+                            "unknown argument for `probe-frame`: `{other}`"
+                        )));
+                    }
+                }
+            }
+
+            let image = image.ok_or_else(|| {
+                ProbeError::einval("missing required flag: `--image <PNG_PATH>`")
+            })?;
+            let rel_region = rel_region.ok_or_else(|| {
+                ProbeError::einval("missing required flag: `--rel-rect x,y,w,h`")
+            })?;
+            if expected_hex.is_none() && expected_sha256.is_none() {
+                return Err(ProbeError::einval(
+                    "probe-frame requires `--expected-hex` and/or `--expected-sha256`",
+                ));
+            }
+            Ok(Command::ProbeFrame {
+                image,
+                rel_region,
+                expected_hex,
+                expected_sha256,
+            })
+        }
         other => Err(ProbeError::einval(format!(
-            "unknown subcommand `{other}`: expected `windows`, `inspect`, or `--contract`"
+            "unknown subcommand `{other}`: expected `windows`, `inspect`, `probe-frame`, or `--contract`"
         ))),
     }
 }
@@ -133,6 +201,54 @@ fn emit_error_and_exit(err: ProbeError) -> ! {
     process::exit(err.exit_code());
 }
 
+fn decode_png_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>), ProbeError> {
+    let file = File::open(path).map_err(|e| {
+        ProbeError::einval(format!("failed to open PNG `{}`: {e}", path.display()))
+    })?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| {
+        ProbeError::einval(format!("invalid PNG header `{}`: {e}", path.display()))
+    })?;
+    let mut buf = vec![0u8; reader.output_buffer_size().unwrap_or(0)];
+    let info = reader.next_frame(&mut buf).map_err(|e| {
+        ProbeError::einval(format!("failed to decode PNG `{}`: {e}", path.display()))
+    })?;
+    buf.truncate(info.buffer_size());
+
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf,
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for rgb in buf.chunks_exact(3) {
+                out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+            out
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for ga in buf.chunks_exact(2) {
+                out.extend_from_slice(&[ga[0], ga[0], ga[0], ga[1]]);
+            }
+            out
+        }
+        png::ColorType::Grayscale => {
+            let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for &g in &buf {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        other => {
+            return Err(ProbeError::einval(format!(
+                "unsupported PNG color type `{other:?}` in `{}`",
+                path.display()
+            )));
+        }
+    };
+    Ok((info.width, info.height, rgba))
+}
+
 fn run_cli<I>(args: I, backend: &dyn ProbeBackend) -> Result<String, ProbeError>
 where
     I: IntoIterator<Item = String>,
@@ -155,6 +271,24 @@ where
             rel_region,
         } => {
             let out = run_inspect(backend, hwnd, rel_point, rel_region)?;
+            serde_json::to_string(&out)
+                .map_err(|e| ProbeError::einval(format!("serialization failed: {e}")))
+        }
+        Command::ProbeFrame {
+            image,
+            rel_region,
+            expected_hex,
+            expected_sha256,
+        } => {
+            let (w, h, rgba) = decode_png_rgba(&image)?;
+            let out = probe_frame_rgba(
+                &rgba,
+                w,
+                h,
+                rel_region,
+                expected_hex.as_deref(),
+                expected_sha256.as_deref(),
+            )?;
             serde_json::to_string(&out)
                 .map_err(|e| ProbeError::einval(format!("serialization failed: {e}")))
         }

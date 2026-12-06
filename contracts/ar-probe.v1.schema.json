@@ -6,6 +6,7 @@
   "oneOf": [
     { "$ref": "#/$defs/ProbeWindowsOutput" },
     { "$ref": "#/$defs/ProbeInspectOutput" },
+    { "$ref": "#/$defs/ProbeFrameOutput" },
     { "$ref": "#/$defs/ProbeContractOutput" },
     { "$ref": "#/$defs/ProbeErrorOutput" }
   ],
@@ -115,6 +116,40 @@
             { "type": "null" }
           ]
         }
+      }
+    },
+    "ProbeFrameOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "image_width",
+        "image_height",
+        "client_rect",
+        "sha256",
+        "dominant_hex",
+        "avg_r",
+        "avg_g",
+        "avg_b",
+        "avg_luminance",
+        "hit"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "probe-frame" },
+        "image_width": { "type": "integer", "minimum": 1 },
+        "image_height": { "type": "integer", "minimum": 1 },
+        "client_rect": { "$ref": "#/$defs/PixelRect" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dominant_hex": { "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+        "avg_r": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_g": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_b": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "avg_luminance": { "type": "number", "minimum": 0, "maximum": 255 },
+        "hit": { "type": "boolean" }
       }
     },
     "ProbeContractOutput": {

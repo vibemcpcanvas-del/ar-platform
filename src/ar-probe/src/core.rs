@@ -259,6 +259,24 @@ pub struct ProbeInspectOutput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ProbeFrameOutput {
+    pub schema_version: String,
+    pub ok: bool,
+    pub command: String,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub client_rect: PixelRect,
+    pub sha256: String,
+    pub dominant_hex: String,
+    pub avg_r: u8,
+    pub avg_g: u8,
+    pub avg_b: u8,
+    pub avg_luminance: f64,
+    pub hit: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProbeContractOutput {
     pub schema_version: String,
     pub ok: bool,
@@ -344,6 +362,94 @@ pub struct BgraStats {
 
 pub fn format_hex_rgb(r: u8, g: u8, b: u8) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+fn normalize_expected_hex(raw: &str) -> Result<String, ProbeError> {
+    let trimmed = raw.trim();
+    let hex = trimmed
+        .strip_prefix('#')
+        .ok_or_else(|| ProbeError::einval(format!("--expected-hex must start with `#`: `{raw}`")))?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ProbeError::einval(format!(
+            "--expected-hex must be #RRGGBB, got `{raw}`"
+        )));
+    }
+    Ok(format!("#{}", hex.to_ascii_uppercase()))
+}
+
+fn normalize_expected_sha256(raw: &str) -> Result<String, ProbeError> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ProbeError::einval(format!(
+            "--expected-sha256 must be 64 hex chars, got `{raw}`"
+        )));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+pub fn probe_frame_rgba(
+    rgba: &[u8],
+    img_width: u32,
+    img_height: u32,
+    region: NormalizedRegion,
+    expected_hex: Option<&str>,
+    expected_sha256: Option<&str>,
+) -> Result<ProbeFrameOutput, ProbeError> {
+    if img_width == 0 || img_height == 0 {
+        return Err(ProbeError::einval("image dimensions must be > 0"));
+    }
+    let expected_rgba_len = (img_width as usize)
+        .checked_mul(img_height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .ok_or_else(|| ProbeError::einval("image dimensions overflow"))?;
+    if rgba.len() != expected_rgba_len {
+        return Err(ProbeError::einval(format!(
+            "RGBA buffer length {} does not match {}x{}x4",
+            rgba.len(),
+            img_width,
+            img_height
+        )));
+    }
+    if expected_hex.is_none() && expected_sha256.is_none() {
+        return Err(ProbeError::einval(
+            "probe-frame requires `--expected-hex` and/or `--expected-sha256`",
+        ));
+    }
+    let exp_hex = expected_hex.map(normalize_expected_hex).transpose()?;
+    let exp_sha = expected_sha256.map(normalize_expected_sha256).transpose()?;
+
+    let px_rect = norm_region_to_client_rect(region, img_width, img_height)?;
+    let mut bgra = Vec::with_capacity((px_rect.width as usize) * (px_rect.height as usize) * 4);
+    for y in (px_rect.top as u32)..(px_rect.bottom as u32) {
+        for x in (px_rect.left as u32)..(px_rect.right as u32) {
+            let idx = ((y * img_width + x) * 4) as usize;
+            bgra.push(rgba[idx + 2]);
+            bgra.push(rgba[idx + 1]);
+            bgra.push(rgba[idx]);
+            bgra.push(rgba[idx + 3]);
+        }
+    }
+
+    let stats = compute_bgra_digest(&bgra, (px_rect.width as usize) * (px_rect.height as usize))?;
+    let dominant_hex = format_hex_rgb(stats.avg_r, stats.avg_g, stats.avg_b);
+    let hex_ok = exp_hex.as_ref().is_none_or(|h| *h == dominant_hex);
+    let sha_ok = exp_sha.as_ref().is_none_or(|s| *s == stats.sha256);
+
+    Ok(ProbeFrameOutput {
+        schema_version: SCHEMA_VERSION.to_string(),
+        ok: true,
+        command: "probe-frame".to_string(),
+        image_width: img_width,
+        image_height: img_height,
+        client_rect: px_rect,
+        sha256: stats.sha256,
+        dominant_hex,
+        avg_r: stats.avg_r,
+        avg_g: stats.avg_g,
+        avg_b: stats.avg_b,
+        avg_luminance: stats.avg_luminance,
+        hit: hex_ok && sha_ok,
+    })
 }
 
 /// Returns `true` when every pixel's R, G, and B channels in a BGRA buffer are zero.
@@ -788,5 +894,29 @@ mod tests {
 
         let (sx_150, sy_150) = client_px_to_virtual_screen(cx, cy, -1920, -1080, 150).unwrap();
         assert_eq!((sx_150, sy_150), (-1320, -855));
+    }
+
+    #[test]
+    fn probe_frame_matches_positive_and_rejects_negative_rgba() {
+        let mut rgba = vec![0u8; 10 * 10 * 4];
+        for px in rgba.chunks_exact_mut(4) {
+            px[0] = 0x10;
+            px[1] = 0x80;
+            px[2] = 0xF0;
+            px[3] = 0xFF;
+        }
+        let region = NormalizedRegion::parse("0,0,500,500").unwrap();
+        let pos = probe_frame_rgba(&rgba, 10, 10, region, Some("#1080F0"), None).unwrap();
+        assert!(pos.hit);
+        assert_eq!(pos.dominant_hex, "#1080F0");
+        assert_eq!(pos.sha256.len(), 64);
+
+        let neg = probe_frame_rgba(&rgba, 10, 10, region, Some("#FFFFFF"), None).unwrap();
+        assert!(!neg.hit);
+
+        let sha_hit = probe_frame_rgba(&rgba, 10, 10, region, None, Some(&pos.sha256)).unwrap();
+        assert!(sha_hit.hit);
+
+        assert!(probe_frame_rgba(&rgba, 10, 10, region, None, None).is_err());
     }
 }
