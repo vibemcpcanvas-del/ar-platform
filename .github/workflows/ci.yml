@@ -1,0 +1,37 @@
+name: AR-Platform CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify harness & workspace invariants
+        run: |
+          python scripts/verify_workspace.py --strict --json
+          git diff --check
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run workspace tests & release build (Zero-Warning)
+        shell: pwsh
+        run: |
+          $env:RUSTFLAGS = "-D warnings"
+          Push-Location src
+          cargo test --workspace
+          cargo build --release --workspace
+          Pop-Location

@@ -1,6 +1,19 @@
+# ar-platform runtime & build exclusions
 bin/*.exe
 target/
 state/
 *.pdb
-.env*
 node_modules/
+
+# Python / tooling / workspace exclusions (from tes/)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.*
+*.log
+tmp/
+projects/

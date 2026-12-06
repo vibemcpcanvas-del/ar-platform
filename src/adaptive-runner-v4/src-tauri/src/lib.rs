@@ -9,7 +9,6 @@ pub mod hid_ioctl;
 pub mod keyring_store;
 pub mod motor_executor;
 pub mod motor_rt;
-pub mod os_shell;
 pub mod sequence_store;
 pub mod state_machine;
 pub mod window_picker;
@@ -601,50 +600,6 @@ pub mod app {
         Ok(snapshot(&rt))
     }
 
-    #[tauri::command]
-    fn list_installed_tools() -> Result<Vec<ar_posix::ToolManifestV1>, String> {
-        crate::os_shell::list_installed_tools_in(&crate::os_shell::default_platform_root())
-    }
-
-    #[tauri::command]
-    fn list_recipes() -> Result<Vec<ar_posix::RecipeEntryV1>, String> {
-        crate::os_shell::list_recipes_in(&crate::os_shell::default_platform_root())
-    }
-
-    #[tauri::command]
-    async fn execute_recipe(
-        recipe_name: String,
-        hwnd: Option<u64>,
-        goal: Option<String>,
-    ) -> Result<crate::os_shell::RecipeExecResult, String> {
-        tauri::async_runtime::spawn_blocking(move || {
-            crate::os_shell::execute_recipe_in(
-                &crate::os_shell::default_platform_root(),
-                &recipe_name,
-                hwnd,
-                goal,
-            )
-        })
-        .await
-        .map_err(|e| format!("recipe task join failed: {e}"))?
-    }
-
-    #[tauri::command]
-    async fn invoke_ar_sh(
-        args: Vec<String>,
-        stdin_json: Option<String>,
-    ) -> Result<crate::os_shell::ArShExecResult, String> {
-        tauri::async_runtime::spawn_blocking(move || {
-            crate::os_shell::invoke_ar_sh_in(
-                &crate::os_shell::default_platform_root(),
-                args,
-                stdin_json,
-            )
-        })
-        .await
-        .map_err(|e| format!("ar-sh task join failed: {e}"))?
-    }
-
     fn handle_tray_restore(app_handle: &AppHandle) {
         let rt = app_handle.state::<RuntimeState>();
         let state_now = rt.fsm.lock().unwrap().state();
@@ -771,10 +726,6 @@ pub mod app {
                 save_sequence,
                 confirm_target_checkbox,
                 unlock_reset,
-                list_installed_tools,
-                list_recipes,
-                execute_recipe,
-                invoke_ar_sh,
             ])
             .run(tauri::generate_context!())
             .expect("error while running adaptive-runner-v4");

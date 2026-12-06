@@ -1,0 +1,6 @@
+{
+  "name": "repo-harness-guard",
+  "version": "1.0.0",
+  "description": "Repository-local harness authoring, governance, and deterministic verification skills.",
+  "skills": "./skills/"
+}
