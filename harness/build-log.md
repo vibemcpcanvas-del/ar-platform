@@ -10,6 +10,7 @@ Source of truth for observed implementation progress and verification evidence. 
 | Phase 01 — Standalone GNU Tool `ar-probe` | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 55 passed / 0 warnings (`ar-probe`: 6); `cargo build --release --workspace` 0 warnings; `deploy.ps1` sha256=`fc03606537c7b4737db519041f7ba1044598088b29baeee0bbeef27565b4fcbe`; `SDK/catalog.ps1 --json` all_ok=true (4/4 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 | Phase 02 — `ar-lint`, `ar-drvctl`, `DryRunRecordingKernel` & Windows Harness | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 64 passed / 0 warnings (`ar-lint`: 4, `ar-drvctl`: 3, `ar-posix`: 7, `adaptive-runner-v4`: 30); `cargo build --release --workspace` 0 warnings; `deploy.ps1` `ar-lint` sha256=`e1f3f1308f7fa2491512eaa1e8e57ab596955ff30bc35cf28a559a62ba8ebe0a`, `ar-drvctl` sha256=`dca2f01a0ea463a3378cc8753b101a1645e5f019d8711372002e3a8444d8c662`; `SDK/catalog.ps1 --json` all_ok=true (6/6 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 | Phase 03 — `ar-humanizer`, `ar-probe` Hardening, `ar-run` & Control Surface | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 71 passed / 0 warnings (`ar-humanizer`: 2, `ar-run`: 4, `ar-probe`: 7); `cargo build --release --workspace` 0 warnings; `deploy.ps1` `ar-humanizer` sha256=`968c700ebd30265d695b6fef51059bfaef3558cd3e3d85750662bfbea659319e`, `ar-run` sha256=`6ba870b3012f705e72ce2f166c787f08ef31f42bf8d8f52f01462811073250bf`, `ar-probe` sha256=`814ce9b960b891c1c2f591c1e15a79966589dac572bc14aa3c08fa53dd1a5e43`, `ar-lint` sha256=`7bf5818fbbcaccaaa83124386875536b78db1acb5334bb915db66b847640cf87`; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
+| Phase 04 — Long-Run Soak, Fault Injection & `v2.0.0` Release Readiness | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 71 passed / 0 warnings; `cargo build --release --workspace` 0 warnings; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/verify-soak.ps1` all_ok=true (1,000-call `ar-probe` gdi_delta=-2 / mem_delta_mb=-0.5273 / failures=0; 100-cycle closed-loop failures=0 / min_dwell_ms=35; fault_injection 3/3 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 
 ## Activity Log
 
@@ -44,3 +45,10 @@ Source of truth for observed implementation progress and verification evidence. 
   - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
   - `SDK/catalog.ps1 --json` -> `all_ok: true` (**8/8 PASS**)
   - Pipe smoke test: `ar-humanizer.exe --seed 42 | ar-lint.exe` -> `ok: true` (exit 0); `ar-run.exe --contract` -> exit 0
+
+- **2026-12-07 (Phase 04):** Added `SDK/verify-soak.ps1`, updated `README.md` for the 8-tool `ar-posix.v1` pipeline, and registered `harness/build/phase-04-soak-and-v2-release.md`.
+- **2026-12-07 (Phase 04 Verification — Paused at HITL Gate):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> 71 passed, 0 failed, 0 warnings
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (**8/8 PASS**)
+  - `SDK/verify-soak.ps1` -> `all_ok: true` (`probe_soak`: 1000 iterations, `failures: 0`, `gdi_before: 55`, `gdi_after: 53`, `gdi_delta: -2`, `mem_delta_mb: -0.5273`; `closed_loop_soak`: 100 cycles, `failures: 0`, `min_dwell_ms: 35`; `fault_injection`: `focus_loss_s9: true`, `expect_change_max_retries_s9: true`, `checksum_tamper_blocked: true`)

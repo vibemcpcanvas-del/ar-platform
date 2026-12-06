@@ -15,3 +15,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 4. **Phase 03 — `ar-humanizer`, `ar-probe` Capture/DPI Hardening, Closed-Loop `ar-run`, and Minimal Control Surface** (`harness/build/phase-03-humanizer-and-closed-loop.md`)
    - Objective: Implement `ar-humanizer` (Ex-Gaussian + AR(1) $\phi=0.70$ timing, `KeyDown`/`WaitMs`/`KeyUp` dwell split, target span clamping), harden `ar-probe` (`PrintWindow` fallback, `PerMonitorV2` DPI, negative virtual-desktop coords), implement `ar-run` closed-loop orchestrator with `S9` circuit breaker, add recipe list/run commands to `adaptive-runner-v4`, and sync 8/8 binaries in `SDK/sync-origin.ps1`.
    - Status: `Complete`
+5. **Phase 04 — Long-Run Soak, GDI Leak Verification, Fault Injection Rehearsal & `v2.0.0` Release Readiness** (`harness/build/phase-04-soak-and-v2-release.md`)
+   - Objective: Implement `SDK/verify-soak.ps1` (1,000-call `ar-probe` GDI/memory leak check, 100-cycle `ar-run --dry-run` closed-loop soak, 3-way fault-injection rehearsal), update `README.md` for the 8-tool architecture, pass all verification gates, and pause at the HITL gate before commit/`v2.0.0` tag/push.
+   - Status: `Complete`
