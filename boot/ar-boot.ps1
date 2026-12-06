@@ -22,14 +22,24 @@ if (-not (Test-Path $catalogScript)) {
     throw "Catalog script missing: $catalogScript"
 }
 
-$catalogJson = & $catalogScript --json -PlatformRoot $PlatformRoot
-if ($LASTEXITCODE -ne 0) {
-    throw "Pre-boot integrity verification failed (catalog.ps1 exited $LASTEXITCODE)."
+$catalogJson = (& $catalogScript --json -PlatformRoot $PlatformRoot | Out-String).Trim()
+if ([string]::IsNullOrWhiteSpace($catalogJson)) {
+    throw "Pre-boot integrity verification failed: catalog.ps1 produced empty output."
 }
 
-$catalog = $catalogJson | ConvertFrom-Json
-if (-not $catalog.all_ok) {
-    throw "Fail-Closed: one or more AR-Platform binaries failed SHA-256 verification."
+try {
+    $catalog = $catalogJson | ConvertFrom-Json
+}
+catch {
+    throw "Pre-boot integrity verification failed: invalid catalog JSON ($($_.Exception.Message))."
+}
+
+if ($catalog.all_ok -ne $true) {
+    $failed = @($catalog.tools | Where-Object { $_.integrity -ne "PASS" } | ForEach-Object {
+        "$($_.name) ($($_.binary)): $($_.integrity) [expected=$($_.expected_sha256), actual=$($_.actual_sha256)]"
+    })
+    $detail = if ($failed.Count -gt 0) { $failed -join "; " } else { "all_ok=$($catalog.all_ok)" }
+    throw "Fail-Closed: pre-boot SHA-256 verification failed -> $detail"
 }
 
 $guiExe = Join-Path $PlatformRoot "bin\adaptive-runner-v4.exe"
