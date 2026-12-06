@@ -1,4 +1,8 @@
+mod bt;
+mod hsm;
+
 use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel, PosixErrno};
+use bt::{run_bt_session, SensorEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::env;
@@ -90,16 +94,127 @@ struct RunConfig {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct BtConfig {
+    profile: PathBuf,
+    tree: PathBuf,
+    hwnd: Option<String>,
+    dry_run: bool,
+    max_cycles: usize,
+    seed: u64,
+    mock_events: Option<PathBuf>,
+    platform_root: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 enum CliCommand {
     Contract,
     Run(RunConfig),
+    Bt(BtConfig),
+}
+
+fn parse_bt_args<I>(mut iter: I) -> Result<CliCommand, RunError>
+where
+    I: Iterator<Item = String>,
+{
+    let mut profile: Option<PathBuf> = None;
+    let mut tree: Option<PathBuf> = None;
+    let mut hwnd: Option<String> = None;
+    let mut dry_run = false;
+    let mut max_cycles: usize = 10;
+    let mut seed: u64 = 1000;
+    let mut mock_events: Option<PathBuf> = None;
+    let mut platform_root = env::var_os("AR_PLATFORM_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"D:\ar-platform"));
+
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--cli" => {}
+            "--dry-run" => dry_run = true,
+            "--profile" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--profile` requires a path"))?;
+                profile = Some(PathBuf::from(val));
+            }
+            "--tree" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--tree` requires a path"))?;
+                tree = Some(PathBuf::from(val));
+            }
+            "--hwnd" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--hwnd` requires a value"))?;
+                hwnd = Some(val);
+            }
+            "--max-cycles" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--max-cycles` requires an integer"))?;
+                max_cycles = val.parse::<usize>().map_err(|e| {
+                    RunError::circuit_break(PosixErrno::Einval, 0, format!("invalid `--max-cycles` `{val}`: {e}"))
+                })?;
+            }
+            "--seed" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--seed` requires an integer"))?;
+                seed = val.parse::<u64>().map_err(|e| {
+                    RunError::circuit_break(PosixErrno::Einval, 0, format!("invalid `--seed` `{val}`: {e}"))
+                })?;
+            }
+            "--mock-events" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--mock-events` requires a JSON path"))?;
+                mock_events = Some(PathBuf::from(val));
+            }
+            "--platform-root" => {
+                let val = iter
+                    .next()
+                    .ok_or_else(|| RunError::circuit_break(PosixErrno::Einval, 0, "`--platform-root` requires a path"))?;
+                platform_root = PathBuf::from(val);
+            }
+            other => {
+                return Err(RunError::circuit_break(
+                    PosixErrno::Einval,
+                    0,
+                    format!("unknown argument for `bt`: `{other}`"),
+                ));
+            }
+        }
+    }
+
+    let profile = profile.ok_or_else(|| {
+        RunError::circuit_break(PosixErrno::Einval, 0, "`bt` requires `--profile <PATH>`")
+    })?;
+    let tree = tree.ok_or_else(|| {
+        RunError::circuit_break(PosixErrno::Einval, 0, "`bt` requires `--tree <PATH>`")
+    })?;
+
+    Ok(CliCommand::Bt(BtConfig {
+        profile,
+        tree,
+        hwnd,
+        dry_run,
+        max_cycles,
+        seed,
+        mock_events,
+        platform_root,
+    }))
 }
 
 fn parse_args<I>(args: I) -> Result<CliCommand, RunError>
 where
     I: IntoIterator<Item = String>,
 {
-    let mut iter = args.into_iter().skip(1);
+    let mut iter = args.into_iter().skip(1).peekable();
+    if iter.peek().is_some_and(|a| a == "bt") {
+        iter.next();
+        return parse_bt_args(iter);
+    }
     let mut hwnd: Option<String> = None;
     let mut file: Option<PathBuf> = None;
     let mut rel_rect: Option<String> = None;
@@ -671,6 +786,63 @@ fn main() {
                     )),
                 },
                 Err(e) => fail_and_exit(e),
+            }
+        }
+        CliCommand::Bt(bt_cfg) => {
+            let events: Vec<SensorEvent> = match &bt_cfg.mock_events {
+                Some(path) => {
+                    let raw = match fs::read_to_string(path) {
+                        Ok(s) => s,
+                        Err(e) => fail_and_exit(RunError::circuit_break(
+                            PosixErrno::Einval,
+                            0,
+                            format!("failed to read mock events `{}`: {e}", path.display()),
+                        )),
+                    };
+                    match serde_json::from_str(raw.trim_start_matches('\u{FEFF}')) {
+                        Ok(v) => v,
+                        Err(e) => fail_and_exit(RunError::circuit_break(
+                            PosixErrno::Einval,
+                            0,
+                            format!("invalid mock events JSON: {e}"),
+                        )),
+                    }
+                }
+                None => vec![SensorEvent {
+                    is_foreground: true,
+                    resolution_changed: false,
+                    dpi_changed: false,
+                    esc_abort: false,
+                    modal_detected: false,
+                    rune_detected: false,
+                    threat_detected: false,
+                    coord_unchanged: false,
+                    minimap_x: 500,
+                    target_x: None,
+                    skill_due: false,
+                    quickslot_changed: true,
+                }],
+            };
+
+            match run_bt_session(
+                &bt_cfg.platform_root,
+                &bt_cfg.profile,
+                &bt_cfg.tree,
+                &events,
+                bt_cfg.max_cycles,
+                bt_cfg.seed,
+                bt_cfg.dry_run,
+            ) {
+                Ok(report) => {
+                    if let Ok(json) = serde_json::to_string(&report) {
+                        println!("{json}");
+                    }
+                    if report.exit_code != 0 {
+                        save_on_error_frame();
+                        process::exit(report.exit_code);
+                    }
+                }
+                Err(msg) => fail_and_exit(RunError::circuit_break(PosixErrno::Einval, 0, msg)),
             }
         }
     }

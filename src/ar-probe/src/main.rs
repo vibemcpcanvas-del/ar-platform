@@ -1,11 +1,9 @@
-﻿mod core;
-#[cfg(windows)]
-mod win32;
-
-use crate::core::{
+﻿use ar_probe::core::{
     build_contract_output, parse_hwnd, probe_frame_rgba, run_inspect, run_windows,
     NormalizedPoint, NormalizedRegion, ProbeBackend, ProbeError,
 };
+#[cfg(windows)]
+use ar_probe::win32;
 use std::env;
 use std::fs::File;
 use std::io::BufReader;
@@ -186,7 +184,7 @@ fn default_backend() -> Box<dyn ProbeBackend> {
     }
     #[cfg(not(windows))]
     {
-        Box::new(core::MockProbeBackend::default())
+        Box::new(ar_probe::core::MockProbeBackend::default())
     }
 }
 
@@ -309,7 +307,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::{
+    use ar_probe::core::{
         MockProbeBackend, ProbeContractOutput, ProbeInspectOutput, ProbeWindowsOutput,
     };
 

@@ -1,0 +1,603 @@
+use crate::hsm::{new_session_fsm, SessionEvent, State as HsmState};
+use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
+use ar_lint::lint_sequence_json;
+use ar_posix::{ArPosixKernel, DryRunRecordingKernel, PosixOp};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipeBtV1 {
+    pub schema_version: String,
+    pub tree_id: String,
+    pub sequence_dir: String,
+    pub root: BtNode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BtNode {
+    ReactiveSequence {
+        name: String,
+        children: Vec<BtNode>,
+    },
+    Fallback {
+        name: String,
+        children: Vec<BtNode>,
+    },
+    Cooldown {
+        name: String,
+        cooldown_cycles: u32,
+        child: Box<BtNode>,
+    },
+    Condition {
+        name: String,
+        check: ConditionCheck,
+    },
+    ActionBlock {
+        name: String,
+        block_file: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionCheck {
+    IsForeground,
+    ResolutionIntact,
+    DpiIntact,
+    #[serde(rename = "no_modal_2ticks")]
+    NoModal2ticks,
+    #[serde(rename = "no_rune_3ticks")]
+    NoRune3ticks,
+    #[serde(rename = "not_stuck_3cycles")]
+    NotStuck3cycles,
+    CoordWithinTolerance,
+    MinimapRightBound,
+    MinimapLeftBound,
+    AlwaysTrue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtStatus {
+    Success,
+    Failure,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SensorEvent {
+    #[serde(default = "default_true")]
+    pub is_foreground: bool,
+    #[serde(default)]
+    pub resolution_changed: bool,
+    #[serde(default)]
+    pub dpi_changed: bool,
+    #[serde(default)]
+    pub esc_abort: bool,
+    #[serde(default)]
+    pub modal_detected: bool,
+    #[serde(default)]
+    pub rune_detected: bool,
+    #[serde(default)]
+    pub threat_detected: bool,
+    #[serde(default)]
+    pub coord_unchanged: bool,
+    #[serde(default = "default_mid")]
+    pub minimap_x: i32,
+    #[serde(default)]
+    pub target_x: Option<i32>,
+    #[serde(default)]
+    pub skill_due: bool,
+    #[serde(default = "default_true")]
+    pub quickslot_changed: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_mid() -> i32 {
+    500
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BtAuditEntry {
+    pub cycle: usize,
+    pub hsm_state: String,
+    pub action: String,
+    pub block: Option<String>,
+    pub min_dwell_ms: Option<u32>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BtRunReport {
+    pub schema_version: String,
+    pub ok: bool,
+    pub exit_code: i32,
+    pub state: String,
+    pub halted_tier: Option<String>,
+    pub hitl_required: bool,
+    pub preempted_p3: bool,
+    pub auto_captcha_attempted: bool,
+    pub volatile_secrets_wiped: bool,
+    pub hid_queue_cleared: bool,
+    pub cycles_executed: usize,
+    pub min_dwell_ms: u32,
+    pub p2_retries: u32,
+    pub directions_used: Vec<String>,
+    pub audit_log: Vec<BtAuditEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SensorProfileSimple {
+    pub schema_version: String,
+    pub profile_id: String,
+    pub target_window: serde_json::Value,
+    pub dpi_policy: String,
+    pub capture_mode: String,
+    pub rois: Vec<serde_json::Value>,
+    pub thresholds: serde_json::Value,
+}
+
+pub struct BtEvalContext {
+    pub cycle: usize,
+    pub event: SensorEvent,
+    pub modal_streak: u32,
+    pub p1_streak: u32,
+    pub stuck_streak: u32,
+    pub p2_retries: u32,
+    pub direction_left: bool,
+    pub left_bound: i32,
+    pub right_bound: i32,
+    pub coord_tolerance: i32,
+    pub cooldown_last_cycle: HashMap<String, usize>,
+    pub executed_blocks: Vec<String>,
+    pub min_dwell_observed: u32,
+    pub dry_kernel: DryRunRecordingKernel,
+    pub base_seed: u64,
+    pub sequence_dir: std::path::PathBuf,
+    pub failed_guard: Option<ConditionCheck>,
+}
+
+impl BtEvalContext {
+    fn check_condition(&self, check: ConditionCheck) -> bool {
+        match check {
+            ConditionCheck::IsForeground => self.event.is_foreground,
+            ConditionCheck::ResolutionIntact => !self.event.resolution_changed,
+            ConditionCheck::DpiIntact => !self.event.dpi_changed,
+            ConditionCheck::NoModal2ticks => self.modal_streak < 2,
+            ConditionCheck::NoRune3ticks => self.p1_streak < 3,
+            ConditionCheck::NotStuck3cycles => self.stuck_streak < 3,
+            ConditionCheck::CoordWithinTolerance => {
+                let tx = self.event.target_x.unwrap_or(self.event.minimap_x);
+                (self.event.minimap_x - tx).abs() <= self.coord_tolerance
+            }
+            ConditionCheck::MinimapRightBound => self.direction_left,
+            ConditionCheck::MinimapLeftBound => !self.direction_left,
+            ConditionCheck::AlwaysTrue => true,
+        }
+    }
+
+    fn execute_block(&mut self, block_file: &str) -> Result<u32, String> {
+        let path = self.sequence_dir.join(block_file);
+        let raw = fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+        let humanized = humanize_sequence(
+            &raw,
+            HumanizeConfig {
+                seed: self.base_seed + (self.cycle as u64),
+                min_span: DEFAULT_MIN_SPAN,
+                split_key_dwell: true,
+            },
+        )?;
+        let hum_json = serde_json::to_string(&humanized).map_err(|e| e.to_string())?;
+        let lint_out = lint_sequence_json(&hum_json, DEFAULT_MIN_SPAN)
+            .map_err(|vs| format!("ar-lint rejected `{block_file}`: {vs:?}"))?;
+
+        let mut block_min_dwell = u32::MAX;
+        for op in &lint_out.sequence.ops {
+            if let PosixOp::WaitMs { ms } = op {
+                block_min_dwell = block_min_dwell.min(*ms);
+            }
+        }
+        if block_min_dwell == u32::MAX {
+            block_min_dwell = 35;
+        }
+        self.min_dwell_observed = self.min_dwell_observed.min(block_min_dwell);
+
+        let resp = self.dry_kernel.arm_sequence(&lint_out.sequence);
+        if !resp.ok {
+            return Err(format!("DryRunRecordingKernel failed: {:?}", resp.hint));
+        }
+        self.executed_blocks.push(block_file.to_string());
+        Ok(block_min_dwell)
+    }
+}
+
+pub fn tick_bt_node(node: &BtNode, ctx: &mut BtEvalContext) -> Result<BtStatus, String> {
+    match node {
+        BtNode::Condition { check, .. } => {
+            if ctx.check_condition(*check) {
+                Ok(BtStatus::Success)
+            } else {
+                if ctx.failed_guard.is_none() {
+                    ctx.failed_guard = Some(*check);
+                }
+                Ok(BtStatus::Failure)
+            }
+        }
+        BtNode::ReactiveSequence { children, .. } => {
+            // Re-evaluate all conditions/children from index 0 every tick; any failure cancels immediately.
+            for child in children {
+                let status = tick_bt_node(child, ctx)?;
+                if status != BtStatus::Success {
+                    return Ok(status);
+                }
+            }
+            Ok(BtStatus::Success)
+        }
+        BtNode::Fallback { children, .. } => {
+            for child in children {
+                let status = tick_bt_node(child, ctx)?;
+                if status != BtStatus::Failure {
+                    return Ok(status);
+                }
+            }
+            Ok(BtStatus::Failure)
+        }
+        BtNode::Cooldown {
+            name,
+            cooldown_cycles,
+            child,
+        } => {
+            let due = ctx.event.skill_due
+                || ctx
+                    .cooldown_last_cycle
+                    .get(name)
+                    .is_some_and(|&last| (ctx.cycle - last) >= (*cooldown_cycles as usize));
+            if !due {
+                return Ok(BtStatus::Failure);
+            }
+            let status = tick_bt_node(child, ctx)?;
+            if status == BtStatus::Success && ctx.event.quickslot_changed {
+                ctx.cooldown_last_cycle.insert(name.clone(), ctx.cycle);
+            }
+            Ok(status)
+        }
+        BtNode::ActionBlock { block_file, .. } => {
+            ctx.execute_block(block_file)?;
+            Ok(BtStatus::Success)
+        }
+    }
+}
+
+pub fn run_bt_session(
+    platform_root: &Path,
+    profile_path: &Path,
+    tree_path: &Path,
+    events: &[SensorEvent],
+    max_cycles: usize,
+    base_seed: u64,
+    dry_run: bool,
+) -> Result<BtRunReport, String> {
+    let profile_raw = fs::read_to_string(profile_path)
+        .map_err(|e| format!("failed to read profile `{}`: {e}", profile_path.display()))?;
+    let profile: SensorProfileSimple =
+        serde_json::from_str(profile_raw.trim_start_matches('\u{FEFF}'))
+            .map_err(|e| format!("invalid profile JSON: {e}"))?;
+    if profile.schema_version != "ar-sensor-profile.v1" {
+        return Err(format!("invalid profile schema_version `{}`", profile.schema_version));
+    }
+    if profile.profile_id.trim().is_empty()
+        || profile.dpi_policy != "PerMonitorV2"
+        || profile.capture_mode != "bitblt_with_printwindow_fallback"
+        || profile.rois.is_empty()
+        || !profile.target_window.is_object()
+        || !profile.thresholds.is_object()
+    {
+        return Err("profile failed ar-sensor-profile.v1 contract invariants".to_string());
+    }
+
+    let tree_raw = fs::read_to_string(tree_path)
+        .map_err(|e| format!("failed to read tree `{}`: {e}", tree_path.display()))?;
+    let tree: RecipeBtV1 = serde_json::from_str(&tree_raw)
+        .map_err(|e| format!("invalid BT JSON: {e}"))?;
+    if tree.schema_version != "ar-recipe-bt.v1" {
+        return Err(format!("invalid tree schema_version `{}`", tree.schema_version));
+    }
+
+    if !dry_run {
+        let drv = ar_drvctl::build_status(ar_drvctl::default_probe().as_ref());
+        if !drv.ready {
+            return Err(format!("Fail-Closed: driver not ready ({})", drv.detail));
+        }
+    }
+
+    let mut fsm = new_session_fsm();
+    fsm.handle(&SessionEvent::Calibrate);
+    fsm.handle(&SessionEvent::Arm);
+    fsm.handle(&SessionEvent::Start);
+
+    let mut ctx = BtEvalContext {
+        cycle: 0,
+        event: events.first().cloned().unwrap_or(SensorEvent {
+            is_foreground: true,
+            resolution_changed: false,
+            dpi_changed: false,
+            esc_abort: false,
+            modal_detected: false,
+            rune_detected: false,
+            threat_detected: false,
+            coord_unchanged: false,
+            minimap_x: 500,
+            target_x: None,
+            skill_due: false,
+            quickslot_changed: true,
+        }),
+        modal_streak: 0,
+        p1_streak: 0,
+        stuck_streak: 0,
+        p2_retries: 0,
+        direction_left: false,
+        left_bound: 200,
+        right_bound: 800,
+        coord_tolerance: 25,
+        cooldown_last_cycle: HashMap::new(),
+        executed_blocks: Vec::new(),
+        min_dwell_observed: u32::MAX,
+        dry_kernel: DryRunRecordingKernel::default(),
+        base_seed,
+        sequence_dir: platform_root.join(&tree.sequence_dir),
+        failed_guard: None,
+    };
+
+    let mut audit_log = Vec::new();
+    let mut directions_used = Vec::new();
+    let mut halted_tier: Option<String> = None;
+    let mut preempted_p3 = false;
+    let mut cycles_executed = 0usize;
+
+    for cycle in 1..=max_cycles {
+        let ev = events
+            .get(cycle - 1)
+            .or_else(|| events.last())
+            .cloned()
+            .unwrap_or_else(|| ctx.event.clone());
+
+        ctx.cycle = cycle;
+        ctx.event = ev.clone();
+        ctx.failed_guard = None;
+        ctx.executed_blocks.clear();
+
+        if ev.modal_detected {
+            ctx.modal_streak += 1;
+        } else {
+            ctx.modal_streak = 0;
+        }
+        if ev.rune_detected || ev.threat_detected {
+            ctx.p1_streak += 1;
+        } else {
+            ctx.p1_streak = 0;
+        }
+        if ev.coord_unchanged {
+            ctx.stuck_streak += 1;
+        } else {
+            ctx.stuck_streak = 0;
+            ctx.p2_retries = 0;
+        }
+
+        if ev.minimap_x >= ctx.right_bound {
+            ctx.direction_left = true;
+        } else if ev.minimap_x <= ctx.left_bound {
+            ctx.direction_left = false;
+        }
+
+        cycles_executed = cycle;
+
+        if ev.esc_abort {
+            fsm.handle(&SessionEvent::EscAbort);
+            halted_tier = Some("P0".to_string());
+            audit_log.push(BtAuditEntry {
+                cycle,
+                hsm_state: "AbortedS9".to_string(),
+                action: "halt_s9_esc_abort".to_string(),
+                block: None,
+                min_dwell_ms: None,
+                detail: "esc_abort".to_string(),
+            });
+            break;
+        }
+
+        // Check P2 retry exhaustion before ticking unstuck block a 3rd time
+        if ctx.stuck_streak >= 3 && ctx.p2_retries >= 2 {
+            fsm.handle(&SessionEvent::StuckExhausted);
+            halted_tier = Some("P2".to_string());
+            audit_log.push(BtAuditEntry {
+                cycle,
+                hsm_state: "AbortedS9".to_string(),
+                action: "halt_s9_circuit_breaker".to_string(),
+                block: None,
+                min_dwell_ms: None,
+                detail: "p2_stuck_retries_exhausted".to_string(),
+            });
+            break;
+        }
+
+        let status = tick_bt_node(&tree.root, &mut ctx)?;
+        if status == BtStatus::Failure {
+            match ctx.failed_guard {
+                Some(ConditionCheck::IsForeground) => {
+                    fsm.handle(&SessionEvent::FocusLost);
+                    halted_tier = Some("P0".to_string());
+                    audit_log.push(BtAuditEntry {
+                        cycle,
+                        hsm_state: "AbortedS9".to_string(),
+                        action: "halt_s9_hitl".to_string(),
+                        block: None,
+                        min_dwell_ms: None,
+                        detail: "focus_lost".to_string(),
+                    });
+                    break;
+                }
+                Some(ConditionCheck::ResolutionIntact | ConditionCheck::DpiIntact) => {
+                    fsm.handle(&SessionEvent::ResolutionOrDpiChanged);
+                    halted_tier = Some("P0".to_string());
+                    audit_log.push(BtAuditEntry {
+                        cycle,
+                        hsm_state: "AbortedS9".to_string(),
+                        action: "halt_s9_hitl".to_string(),
+                        block: None,
+                        min_dwell_ms: None,
+                        detail: "resolution_or_dpi_changed".to_string(),
+                    });
+                    break;
+                }
+                Some(ConditionCheck::NoModal2ticks) => {
+                    fsm.handle(&SessionEvent::ModalConfirmed);
+                    halted_tier = Some("P0".to_string());
+                    audit_log.push(BtAuditEntry {
+                        cycle,
+                        hsm_state: "AbortedS9".to_string(),
+                        action: "halt_s9_hitl".to_string(),
+                        block: None,
+                        min_dwell_ms: None,
+                        detail: "central_modal_confirmed".to_string(),
+                    });
+                    break;
+                }
+                Some(ConditionCheck::NoRune3ticks) => {
+                    if ev.skill_due {
+                        preempted_p3 = true;
+                    }
+                    fsm.handle(&SessionEvent::RuneOrThreat3Ticks);
+                    halted_tier = Some("P1".to_string());
+                    audit_log.push(BtAuditEntry {
+                        cycle,
+                        hsm_state: "PausedHitl".to_string(),
+                        action: "pause_hitl".to_string(),
+                        block: None,
+                        min_dwell_ms: None,
+                        detail: "p1_preempts_p3_no_auto_captcha".to_string(),
+                    });
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(block) = ctx.executed_blocks.last().cloned() {
+            if block == "nav_unstuck_jump.json" {
+                ctx.p2_retries += 1;
+            } else if block == "nav_move_left.json" && !directions_used.contains(&"left".to_string()) {
+                directions_used.push("left".to_string());
+            } else if block == "nav_move_right.json" && !directions_used.contains(&"right".to_string()) {
+                directions_used.push("right".to_string());
+            }
+            audit_log.push(BtAuditEntry {
+                cycle,
+                hsm_state: "Running".to_string(),
+                action: "bt_action_block".to_string(),
+                block: Some(block),
+                min_dwell_ms: Some(ctx.min_dwell_observed),
+                detail: "ok".to_string(),
+            });
+        }
+    }
+
+    let min_dwell_ms = if ctx.min_dwell_observed == u32::MAX {
+        0
+    } else {
+        ctx.min_dwell_observed
+    };
+
+    let (ok, exit_code, state_str, hitl_required) = match *fsm.state() {
+        HsmState::AbortedS9 {} => (false, 22, "S9".to_string(), true),
+        HsmState::PausedHitl {} => (true, 0, "HITL_PAUSE".to_string(), true),
+        _ => (true, 0, "COMPLETED".to_string(), false),
+    };
+
+    Ok(BtRunReport {
+        schema_version: "ar-recipe-run.v1".to_string(),
+        ok,
+        exit_code,
+        state: state_str,
+        halted_tier,
+        hitl_required,
+        preempted_p3,
+        auto_captcha_attempted: false,
+        volatile_secrets_wiped: fsm.volatile_secrets_wiped,
+        hid_queue_cleared: fsm.hid_queue_cleared,
+        cycles_executed,
+        min_dwell_ms,
+        p2_retries: ctx.p2_retries,
+        directions_used,
+        audit_log,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reactive_sequence_preempts_running_child_on_guard_failure() {
+        let tree = BtNode::ReactiveSequence {
+            name: "root".to_string(),
+            children: vec![
+                BtNode::Condition {
+                    name: "fg".to_string(),
+                    check: ConditionCheck::IsForeground,
+                },
+                BtNode::Condition {
+                    name: "rune".to_string(),
+                    check: ConditionCheck::NoRune3ticks,
+                },
+                BtNode::Condition {
+                    name: "ok".to_string(),
+                    check: ConditionCheck::AlwaysTrue,
+                },
+            ],
+        };
+
+        let mut ctx = BtEvalContext {
+            cycle: 1,
+            event: SensorEvent {
+                is_foreground: true,
+                resolution_changed: false,
+                dpi_changed: false,
+                esc_abort: false,
+                modal_detected: false,
+                rune_detected: true,
+                threat_detected: false,
+                coord_unchanged: false,
+                minimap_x: 500,
+                target_x: None,
+                skill_due: true,
+                quickslot_changed: true,
+            },
+            modal_streak: 0,
+            p1_streak: 3,
+            stuck_streak: 0,
+            p2_retries: 0,
+            direction_left: false,
+            left_bound: 200,
+            right_bound: 800,
+            coord_tolerance: 25,
+            cooldown_last_cycle: HashMap::new(),
+            executed_blocks: Vec::new(),
+            min_dwell_observed: u32::MAX,
+            dry_kernel: DryRunRecordingKernel::default(),
+            base_seed: 1,
+            sequence_dir: std::path::PathBuf::from("."),
+            failed_guard: None,
+        };
+
+        let res = tick_bt_node(&tree, &mut ctx).unwrap();
+        assert_eq!(res, BtStatus::Failure);
+        assert_eq!(ctx.failed_guard, Some(ConditionCheck::NoRune3ticks));
+    }
+}

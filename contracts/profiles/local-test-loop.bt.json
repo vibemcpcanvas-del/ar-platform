@@ -1,0 +1,72 @@
+{
+  "schema_version": "ar-recipe-bt.v1",
+  "tree_id": "local-test-loop",
+  "sequence_dir": "state/sequences/local-test-loop",
+  "root": {
+    "type": "reactive_sequence",
+    "name": "p0_p1_safety_and_work",
+    "children": [
+      { "type": "condition", "name": "p0_focus_guard", "check": "is_foreground" },
+      { "type": "condition", "name": "p0_resolution_guard", "check": "resolution_intact" },
+      { "type": "condition", "name": "p0_dpi_guard", "check": "dpi_intact" },
+      { "type": "condition", "name": "p0_modal_guard", "check": "no_modal_2ticks" },
+      { "type": "condition", "name": "p1_rune_guard", "check": "no_rune_3ticks" },
+      {
+        "type": "fallback",
+        "name": "p2_p3_p4_dispatch",
+        "children": [
+          {
+            "type": "reactive_sequence",
+            "name": "p2_unstuck_or_continue",
+            "children": [
+              { "type": "condition", "name": "not_stuck", "check": "not_stuck_3cycles" },
+              {
+                "type": "fallback",
+                "name": "p3_or_p4",
+                "children": [
+                  {
+                    "type": "cooldown",
+                    "name": "p3_skill_cooldown",
+                    "cooldown_cycles": 30,
+                    "child": {
+                      "type": "reactive_sequence",
+                      "name": "p3_deploy_with_coord_guard",
+                      "children": [
+                        { "type": "condition", "name": "p3_coord_guard", "check": "coord_within_tolerance" },
+                        { "type": "action_block", "name": "deploy_skill", "block_file": "deploy_periodic_skill.json" }
+                      ]
+                    }
+                  },
+                  {
+                    "type": "fallback",
+                    "name": "p4_patrol_direction",
+                    "children": [
+                      {
+                        "type": "reactive_sequence",
+                        "name": "patrol_left_on_right_bound",
+                        "children": [
+                          { "type": "condition", "name": "at_right_bound", "check": "minimap_right_bound" },
+                          { "type": "action_block", "name": "move_left", "block_file": "nav_move_left.json" }
+                        ]
+                      },
+                      {
+                        "type": "action_block",
+                        "name": "move_right",
+                        "block_file": "nav_move_right.json"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "action_block",
+            "name": "p2_unstuck_jump",
+            "block_file": "nav_unstuck_jump.json"
+          }
+        ]
+      }
+    ]
+  }
+}

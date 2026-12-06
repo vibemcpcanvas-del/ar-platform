@@ -1,6 +1,4 @@
-mod core;
-
-use crate::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
+use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::env;

@@ -141,7 +141,9 @@ try {
              ($s2.Report.state -eq "S9") -and
              ($s2.Report.halted_tier -eq "P0") -and
              ($s2.Report.cycles_executed -eq 2) -and
-             ($lastLog2.retries -eq 0)
+             ($lastLog2.hsm_state -eq "AbortedS9") -and
+             ($s2.Report.volatile_secrets_wiped -eq $true) -and
+             ($s2.Report.hid_queue_cleared -eq $true)
 
     # Scenario 3: P1 > P3 preemption (3-tick rune while skill_due=true -> HITL pause, zero auto-CAPTCHA)
     $ev3 = @(

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-recipe-bt.v1.schema.json",
+  "title": "ArRecipeBtV1",
+  "description": "Declarative Reactive Behavior Tree contract for ar-run under ar-posix.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tree_id", "sequence_dir", "root"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "ar-recipe-bt.v1" },
+    "tree_id": { "type": "string", "minLength": 1 },
+    "sequence_dir": { "type": "string", "minLength": 1 },
+    "root": { "$ref": "#/$defs/BtNode" }
+  },
+  "$defs": {
+    "BtNode": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "name", "children"],
+          "properties": {
+            "type": { "const": "reactive_sequence" },
+            "name": { "type": "string", "minLength": 1 },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/BtNode" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "name", "children"],
+          "properties": {
+            "type": { "const": "fallback" },
+            "name": { "type": "string", "minLength": 1 },
+            "children": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/BtNode" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "name", "cooldown_cycles", "child"],
+          "properties": {
+            "type": { "const": "cooldown" },
+            "name": { "type": "string", "minLength": 1 },
+            "cooldown_cycles": { "type": "integer", "minimum": 1 },
+            "child": { "$ref": "#/$defs/BtNode" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "name", "check"],
+          "properties": {
+            "type": { "const": "condition" },
+            "name": { "type": "string", "minLength": 1 },
+            "check": {
+              "type": "string",
+              "enum": [
+                "is_foreground",
+                "resolution_intact",
+                "dpi_intact",
+                "no_modal_2ticks",
+                "no_rune_3ticks",
+                "not_stuck_3cycles",
+                "coord_within_tolerance",
+                "minimap_right_bound",
+                "minimap_left_bound",
+                "always_true"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "name", "block_file"],
+          "properties": {
+            "type": { "const": "action_block" },
+            "name": { "type": "string", "minLength": 1 },
+            "block_file": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    }
+  }
+}

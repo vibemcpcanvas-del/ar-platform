@@ -1,12 +1,17 @@
 [package]
 name = "ar-run"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Closed-loop Fail-Closed orchestrator with S9 circuit breaker"
+description = "Resident Rust statig HSM + Reactive Behavior Tree orchestrator"
 
 [dependencies]
+ar-drvctl = { path = "../ar-drvctl" }
+ar-humanizer = { path = "../ar-humanizer" }
+ar-lint = { path = "../ar-lint" }
 ar-posix = { path = "../ar-posix" }
+ar-probe = { path = "../ar-probe" }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+statig = "0.4"

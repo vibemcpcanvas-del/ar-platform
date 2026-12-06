@@ -24,6 +24,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 7. **Phase 06A — ADR-001 Baseline, Offline `probe-frame`, `save_on_error`, Immutable Evaluator (`eval-recipe.ps1`) & `recipe-author` Skill** (`harness/build/phase-06a-probe-first-immutable-evaluator.md`)
    - Objective: Lock `docs/ADR-001-orchestration-and-recipe-factory.md`, add `ar-probe probe-frame` & `ar-run` `save_on_error` ring buffer, create synthetic PNG fixtures & immutable `SDK/eval-recipe.ps1` with `verify_workspace.py` SHA-256 tamper guard, and mirror `recipe-author` skill.
    - Status: `Complete`
-8. **Phase 06B — Resident Rust `statig` HSM + `ReactiveSequence` Behavior Tree (`ar-run`)** *(Pending Phase 06A)*
-   - Objective: Retire `RecipeCore.ps1` tick-loop into a single resident Rust `ar-run` engine (`statig` HSM + Behavior Tree + WGC primary capture pool) per ADR-001.
-   - Status: `Planned`
+8. **Phase 06B — Resident Rust `statig` HSM + `ReactiveSequence` Behavior Tree (`ar-run`)** (`harness/build/phase-06b-resident-rust-bt-engine.md`)
+   - Objective: Expose `lib.rs` in core crates, implement `statig` HSM (`Idle`, `ActiveSession`, `AbortedS9`) + `ReactiveSequence` Behavior Tree (`contracts/ar-recipe-bt.v1.schema.json`) + 4-tier capture fallback & `LogicalToPhysicalPointForPerMonitorDPI`, retire `recipes/lib/RecipeCore.ps1`, and verify 8/8 catalog + soak + `eval-recipe.ps1` + `verify-recipe-fsm.ps1`.
+   - Status: `Complete`

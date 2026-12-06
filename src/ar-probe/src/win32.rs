@@ -14,7 +14,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    LogicalToPhysicalPointForPerMonitorDPI, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetWindowTextLengthW,
@@ -179,6 +180,7 @@ impl Win32ProbeBackend {
             y: rect.top,
         };
         let _ = unsafe { ClientToScreen(hwnd, &mut origin) };
+        let _ = unsafe { LogicalToPhysicalPointForPerMonitorDPI(Some(hwnd), &mut origin) };
 
         let client_rect = PixelRect::from_ltrb(rect.left, rect.top, rect.right, rect.bottom)?;
 
@@ -207,6 +209,29 @@ impl Win32ProbeBackend {
         }
 
         let win_dc = WindowDcGuard::acquire(hwnd)?;
+
+        // Tier 1: Resident WGC frame pool (returns None when pool is not attached)
+        if let Some(wgc_buf) = Self::try_wgc_frame_pool(hwnd, rect) {
+            if !is_all_rgb_zero(&wgc_buf) {
+                return Ok(wgc_buf);
+            }
+        }
+
+        // Tier 2: PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT = 3)
+        if let Some(pw_full) = Self::try_print_window_crop(hwnd, win_dc.hdc, rect, 3)? {
+            if !is_all_rgb_zero(&pw_full) {
+                return Ok(pw_full);
+            }
+        }
+
+        // Tier 3: PrintWindow(PW_CLIENTONLY = 1)
+        if let Some(pw_client) = Self::try_print_window_crop(hwnd, win_dc.hdc, rect, 1)? {
+            if !is_all_rgb_zero(&pw_client) {
+                return Ok(pw_client);
+            }
+        }
+
+        // Tier 4: RAII Drop-guarded BitBlt(SRCCOPY)
         let mem_dc = CompatibleDcGuard::create(win_dc.hdc)?;
 
         let bmi = BITMAPINFO {
@@ -265,20 +290,19 @@ impl Win32ProbeBackend {
             .ok_or_else(|| ProbeError::einval("capture buffer size overflow"))?;
 
         let slice = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, byte_len) };
-        let mut out = slice.to_vec();
+        Ok(slice.to_vec())
+    }
 
-        if is_all_rgb_zero(&out) {
-            if let Some(fallback) = Self::try_print_window_crop(hwnd, win_dc.hdc, rect)? {
-                out = fallback;
-            }
-        }
-        Ok(out)
+    fn try_wgc_frame_pool(_hwnd: HWND, _rect: PixelRect) -> Option<Vec<u8>> {
+        // Resident WGC frame pool hook; falls through cleanly to PrintWindow / BitBlt when unattached.
+        None
     }
 
     fn try_print_window_crop(
         hwnd: HWND,
         win_dc: HDC,
         rect: PixelRect,
+        flags: u32,
     ) -> Result<Option<Vec<u8>>, ProbeError> {
         let mut client = RECT::default();
         if unsafe { GetClientRect(hwnd, &mut client) }.is_err() {
@@ -324,8 +348,7 @@ impl Win32ProbeBackend {
         let _selected =
             SelectedObjectGuard::select(full_dc.hdc, HGDIOBJ(bitmap_guard.hbitmap.0))?;
 
-        // PW_CLIENTONLY (1) | PW_RENDERFULLCONTENT (2) = 3
-        let ok = unsafe { PrintWindow(hwnd, full_dc.hdc, PRINT_WINDOW_FLAGS(3)) };
+        let ok = unsafe { PrintWindow(hwnd, full_dc.hdc, PRINT_WINDOW_FLAGS(flags)) };
         if !ok.as_bool() {
             return Ok(None);
         }

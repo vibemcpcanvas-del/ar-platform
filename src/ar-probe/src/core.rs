@@ -1,7 +1,6 @@
 use ar_posix::PosixErrno;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-#[cfg(any(test, not(windows)))]
 use std::collections::BTreeMap;
 
 pub const CONTRACT_SCHEMA_JSON: &str = include_str!("../../../contracts/ar-probe.v1.schema.json");
@@ -457,6 +456,37 @@ pub fn is_all_rgb_zero(bgra: &[u8]) -> bool {
     !bgra.is_empty() && bgra.chunks_exact(4).all(|px| px[0] == 0 && px[1] == 0 && px[2] == 0)
 }
 
+/// 4-tier capture fallback order per ADR-001.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureTier {
+    WgcFramePool,
+    PrintWindowRenderFullContent,
+    PrintWindowClientOnly,
+    BitBlt,
+}
+
+/// Pure selector verifying the 4-tier capture fallback order.
+pub fn select_capture_tier<F>(mut try_tier: F) -> Option<(CaptureTier, Vec<u8>)>
+where
+    F: FnMut(CaptureTier) -> Option<Vec<u8>>,
+{
+    let order = [
+        CaptureTier::WgcFramePool,
+        CaptureTier::PrintWindowRenderFullContent,
+        CaptureTier::PrintWindowClientOnly,
+        CaptureTier::BitBlt,
+    ];
+    for tier in order {
+        if let Some(buf) = try_tier(tier) {
+            if !is_all_rgb_zero(&buf) {
+                return Some((tier, buf));
+            }
+        }
+    }
+    None
+}
+
 /// Maps a client-relative pixel coordinate to virtual desktop coordinates (supports negative origins & DPI scaling).
 #[cfg(test)]
 pub fn client_px_to_virtual_screen(
@@ -472,6 +502,26 @@ pub fn client_px_to_virtual_screen(
     let sx = virtual_origin_x + ((i64::from(client_px_x) * i64::from(dpi_percent)) / 100) as i32;
     let sy = virtual_origin_y + ((i64::from(client_px_y) * i64::from(dpi_percent)) / 100) as i32;
     Ok((sx, sy))
+}
+
+/// Maps virtual desktop screen coordinates (including negative `SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN`)
+/// to `MOUSE_VIRTUAL_DESKTOP` `0..=65535` absolute coordinates.
+pub fn virtual_screen_to_mouse_normalized(
+    screen_x: i32,
+    screen_y: i32,
+    virtual_left: i32,
+    virtual_top: i32,
+    virtual_width: i32,
+    virtual_height: i32,
+) -> Result<(u16, u16), ProbeError> {
+    if virtual_width <= 0 || virtual_height <= 0 {
+        return Err(ProbeError::einval("virtual desktop dimensions must be > 0"));
+    }
+    let rel_x = (i64::from(screen_x) - i64::from(virtual_left)).clamp(0, i64::from(virtual_width - 1));
+    let rel_y = (i64::from(screen_y) - i64::from(virtual_top)).clamp(0, i64::from(virtual_height - 1));
+    let nx = ((rel_x * 65535) / i64::from(virtual_width.max(1))) as u16;
+    let ny = ((rel_y * 65535) / i64::from(virtual_height.max(1))) as u16;
+    Ok((nx, ny))
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -640,7 +690,6 @@ pub fn run_inspect(
     })
 }
 
-#[cfg(any(test, not(windows)))]
 #[derive(Debug, Clone)]
 pub struct MockWindow {
     pub hwnd: u64,
@@ -653,14 +702,12 @@ pub struct MockWindow {
     pub pixels_bgra: Vec<u8>,
 }
 
-#[cfg(any(test, not(windows)))]
 #[derive(Debug, Default)]
 pub struct MockProbeBackend {
     pub foreground_hwnd: u64,
     pub windows: BTreeMap<u64, MockWindow>,
 }
 
-#[cfg(any(test, not(windows)))]
 impl MockProbeBackend {
     pub fn with_sample_window(hwnd: u64, is_foreground: bool) -> Self {
         let width = 100u32;
@@ -697,7 +744,6 @@ impl MockProbeBackend {
     }
 }
 
-#[cfg(any(test, not(windows)))]
 impl ProbeBackend for MockProbeBackend {
     fn list_windows(&self, title_contains: Option<&str>) -> Result<Vec<ProbeWindowInfo>, ProbeError> {
         let needle = title_contains.map(str::to_lowercase);
@@ -918,5 +964,38 @@ mod tests {
         assert!(sha_hit.hit);
 
         assert!(probe_frame_rgba(&rgba, 10, 10, region, None, None).is_err());
+    }
+
+    #[test]
+    fn capture_4_tier_fallback_and_negative_virtual_desktop_mouse_mapping() {
+        let mut attempts = Vec::new();
+        let res = select_capture_tier(|tier| {
+            attempts.push(tier);
+            match tier {
+                CaptureTier::WgcFramePool => None,
+                CaptureTier::PrintWindowRenderFullContent => Some(vec![0, 0, 0, 255]), // all black
+                CaptureTier::PrintWindowClientOnly => Some(vec![10, 20, 30, 255]),
+                CaptureTier::BitBlt => Some(vec![99, 99, 99, 255]),
+            }
+        });
+        assert_eq!(
+            attempts,
+            vec![
+                CaptureTier::WgcFramePool,
+                CaptureTier::PrintWindowRenderFullContent,
+                CaptureTier::PrintWindowClientOnly,
+            ]
+        );
+        assert_eq!(res.unwrap().0, CaptureTier::PrintWindowClientOnly);
+
+        // Dual monitor: secondary monitor at (-1920, -1080), total virtual desktop 3840x2160
+        let (mx, my) =
+            virtual_screen_to_mouse_normalized(-1920, -1080, -1920, -1080, 3840, 2160).unwrap();
+        assert_eq!((mx, my), (0, 0));
+
+        let (mx_mid, my_mid) =
+            virtual_screen_to_mouse_normalized(0, 0, -1920, -1080, 3840, 2160).unwrap();
+        assert!((32760..=32775).contains(&mx_mid));
+        assert!((32760..=32775).contains(&my_mid));
     }
 }
