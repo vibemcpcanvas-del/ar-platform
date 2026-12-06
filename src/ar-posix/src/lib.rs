@@ -167,6 +167,89 @@ pub trait ArPosixKernel {
     fn status(&self) -> SyscallResponse<KernelStatus>;
 }
 
+/// Virtual OS filesystem mount points mapped onto the portable AR-Platform root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VirtualMount {
+    Bin,
+    Manifests,
+    EtcRecipes,
+    StateSequences,
+    Contracts,
+}
+
+impl VirtualMount {
+    pub const ALL: [Self; 5] = [
+        Self::Bin,
+        Self::Manifests,
+        Self::EtcRecipes,
+        Self::StateSequences,
+        Self::Contracts,
+    ];
+
+    /// POSIX virtual mount path inside AR-OS.
+    pub const fn virtual_path(self) -> &'static str {
+        match self {
+            Self::Bin => "/bin",
+            Self::Manifests => "/manifests",
+            Self::EtcRecipes => "/etc/recipes",
+            Self::StateSequences => "/state/sequences",
+            Self::Contracts => "/contracts",
+        }
+    }
+
+    /// Relative host path under `AR_PLATFORM_HOME` (default `D:\ar-platform`).
+    pub const fn host_rel_path(self) -> &'static str {
+        match self {
+            Self::Bin => "bin",
+            Self::Manifests => "manifests",
+            Self::EtcRecipes => "recipes",
+            Self::StateSequences => "state/sequences",
+            Self::Contracts => "contracts",
+        }
+    }
+
+    /// Resolves this mount against an explicit platform root directory.
+    pub fn resolve(self, platform_root: &std::path::Path) -> std::path::PathBuf {
+        match self {
+            Self::Bin => platform_root.join("bin"),
+            Self::Manifests => platform_root.join("manifests"),
+            Self::EtcRecipes => platform_root.join("recipes"),
+            Self::StateSequences => platform_root.join("state").join("sequences"),
+            Self::Contracts => platform_root.join("contracts"),
+        }
+    }
+
+    /// Resolves this mount against `AR_PLATFORM_HOME` or `D:\ar-platform`.
+    pub fn resolve_default(self) -> std::path::PathBuf {
+        let root = std::env::var_os("AR_PLATFORM_HOME")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"D:\ar-platform"));
+        self.resolve(&root)
+    }
+}
+
+/// Installed `/bin` tool descriptor with live SHA-256 verification status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolManifestV1 {
+    pub name: String,
+    pub binary: String,
+    pub role: String,
+    pub sha256_verified: bool,
+    pub args_schema: Vec<String>,
+}
+
+/// `/etc/recipes` script descriptor with parameter schema.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeEntryV1 {
+    pub name: String,
+    pub binary: String,
+    pub role: String,
+    pub sha256_verified: bool,
+    pub args_schema: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +404,50 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<SyscallResponse<()>>(&error_json).unwrap(),
             error
+        );
+    }
+
+    #[test]
+    fn maps_virtual_mounts_and_serializes_catalog_entries() {
+        let root = std::path::Path::new(r"D:\ar-platform");
+        assert_eq!(VirtualMount::Bin.virtual_path(), "/bin");
+        assert_eq!(VirtualMount::Bin.resolve(root), root.join("bin"));
+        assert_eq!(VirtualMount::Manifests.virtual_path(), "/manifests");
+        assert_eq!(VirtualMount::Manifests.resolve(root), root.join("manifests"));
+        assert_eq!(VirtualMount::EtcRecipes.virtual_path(), "/etc/recipes");
+        assert_eq!(VirtualMount::EtcRecipes.resolve(root), root.join("recipes"));
+        assert_eq!(
+            VirtualMount::StateSequences.virtual_path(),
+            "/state/sequences"
+        );
+        assert_eq!(
+            VirtualMount::StateSequences.resolve(root),
+            root.join("state").join("sequences")
+        );
+        assert_eq!(VirtualMount::Contracts.virtual_path(), "/contracts");
+        assert_eq!(VirtualMount::Contracts.resolve(root), root.join("contracts"));
+
+        let tool = ToolManifestV1 {
+            name: "ar-sh".to_owned(),
+            binary: "bin/ar-sh.exe".to_owned(),
+            role: "kernel CLI".to_owned(),
+            sha256_verified: true,
+            args_schema: vec!["windows".to_owned(), "arm --hwnd <HWND>".to_owned()],
+        };
+        let tool_json = serde_json::to_string(&tool).unwrap();
+        assert_eq!(serde_json::from_str::<ToolManifestV1>(&tool_json).unwrap(), tool);
+
+        let recipe = RecipeEntryV1 {
+            name: "run-vlm-task.ps1".to_owned(),
+            binary: "recipes/run-vlm-task.ps1".to_owned(),
+            role: "VLM pipe recipe".to_owned(),
+            sha256_verified: true,
+            args_schema: vec!["-Hwnd <HWND>".to_owned(), "-Goal <GOAL>".to_owned()],
+        };
+        let recipe_json = serde_json::to_string(&recipe).unwrap();
+        assert_eq!(
+            serde_json::from_str::<RecipeEntryV1>(&recipe_json).unwrap(),
+            recipe
         );
     }
 }

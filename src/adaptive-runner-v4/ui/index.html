@@ -3,16 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Adaptive Runner v4</title>
+  <title>AR-OS v1.1 — Adaptive Runner v4</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
+      <span class="badge badge-os">AR-OS v1.1</span>
       <span class="title">adaptive-runner-v4</span>
       <span id="state-pill" class="pill">S0DriverConnecting</span>
     </div>
     <div class="badges">
+      <span id="tools-integrity-badge" class="badge badge-muted">0/0 VERIFIED</span>
       <span id="kernel-badge" class="badge badge-warn">KERNEL DISCONNECTED</span>
       <span id="armed-badge" class="badge badge-muted">DISARMED</span>
     </div>
@@ -115,7 +117,47 @@ key ENTER"
       <button id="btn-unlock" type="button" class="danger">Unlock & Reset to S1 (S9 → S1)</button>
       <p class="hint">Hardware emergency abort (<code>ESC</code>) and focus-loss locks clear volatile secrets automatically and require explicit operator unlock.</p>
     </section>
+
+    <section class="card" id="panel-os-tools">
+      <div class="section-head">
+        <h2>5. /bin Tools &amp; Integrity</h2>
+        <button id="btn-refresh-os" type="button" class="secondary">↻ Verify</button>
+      </div>
+      <div id="os-tools-list" class="os-list"></div>
+    </section>
+
+    <section class="card" id="panel-os-recipes">
+      <h2>6. /etc/recipes Launcher</h2>
+      <div class="inline-fields">
+        <div class="field field-hwnd">
+          <label for="recipe-hwnd-input">Recipe HWND</label>
+          <input id="recipe-hwnd-input" type="text" placeholder="0x1234" />
+        </div>
+        <div class="field field-exe">
+          <label for="recipe-goal-input">Natural Language Goal</label>
+          <input id="recipe-goal-input" type="text" placeholder="click login button" />
+        </div>
+      </div>
+      <div id="os-recipes-list" class="os-list"></div>
+    </section>
   </main>
+
+  <section class="console-dock" id="panel-arsh-console">
+    <div class="console-header">
+      <span class="quick-title">$_ Embedded ar-sh POSIX Terminal</span>
+      <div class="row">
+        <button id="btn-arsh-windows" type="button" class="secondary">windows</button>
+        <button id="btn-arsh-status" type="button" class="secondary">status</button>
+        <button id="btn-arsh-reset" type="button" class="danger">reset</button>
+      </div>
+    </div>
+    <div class="console-controls">
+      <input id="arsh-args-input" type="text" value="windows" placeholder="ar-sh args (e.g. arm --hwnd 0x1234)" />
+      <button id="btn-arsh-exec" type="button" class="primary">Run ar-sh</button>
+    </div>
+    <textarea id="arsh-stdin-input" rows="2" placeholder="Optional stdin ActionSequenceV1 JSON (used for `arm --hwnd ...`)"></textarea>
+    <pre id="arsh-console-log" class="console-log"></pre>
+  </section>
 
   <script src="app.js"></script>
 </body>

@@ -32,6 +32,19 @@ const els = {
   btnApprove: document.getElementById("btn-approve"),
   btnSave: document.getElementById("btn-save"),
   btnUnlock: document.getElementById("btn-unlock"),
+  toolsIntegrityBadge: document.getElementById("tools-integrity-badge"),
+  btnRefreshOs: document.getElementById("btn-refresh-os"),
+  osToolsList: document.getElementById("os-tools-list"),
+  recipeHwndInput: document.getElementById("recipe-hwnd-input"),
+  recipeGoalInput: document.getElementById("recipe-goal-input"),
+  osRecipesList: document.getElementById("os-recipes-list"),
+  btnArshWindows: document.getElementById("btn-arsh-windows"),
+  btnArshStatus: document.getElementById("btn-arsh-status"),
+  btnArshReset: document.getElementById("btn-arsh-reset"),
+  arshArgsInput: document.getElementById("arsh-args-input"),
+  arshStdinInput: document.getElementById("arsh-stdin-input"),
+  btnArshExec: document.getElementById("btn-arsh-exec"),
+  arshConsoleLog: document.getElementById("arsh-console-log"),
 };
 
 let windowCache = [];
@@ -339,6 +352,119 @@ window.addEventListener("focus", async () => {
   }
 });
 
+function appendConsoleLog(label, payload) {
+  if (!els.arshConsoleLog) return;
+  const line = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+  const stamp = new Date().toLocaleTimeString();
+  els.arshConsoleLog.textContent = `[${stamp}] ${label}\n${line}\n\n${els.arshConsoleLog.textContent}`;
+}
+
+async function refreshOsCatalog() {
+  if (!invoke) return;
+  try {
+    const [tools, recipes] = await Promise.all([
+      invoke("list_installed_tools"),
+      invoke("list_recipes"),
+    ]);
+    const verifiedCount = tools.filter((t) => t.sha256_verified).length;
+    const allOk = tools.length > 0 && verifiedCount === tools.length;
+    els.toolsIntegrityBadge.textContent = allOk
+      ? `${verifiedCount}/${tools.length} VERIFIED`
+      : `${verifiedCount}/${tools.length} TAMPERED`;
+    els.toolsIntegrityBadge.className = `badge ${allOk ? "badge-ok" : "badge-warn"}`;
+
+    els.osToolsList.innerHTML = "";
+    for (const tool of tools) {
+      const item = document.createElement("div");
+      item.className = "os-item";
+      const info = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "os-item-title";
+      title.textContent = `${tool.name} (${tool.binary})`;
+      const meta = document.createElement("div");
+      meta.className = "os-item-meta";
+      meta.textContent = tool.role || "No description";
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const badge = document.createElement("span");
+      badge.className = `badge ${tool.sha256_verified ? "badge-ok" : "badge-warn"}`;
+      badge.textContent = tool.sha256_verified ? "VERIFIED" : "TAMPERED";
+      item.appendChild(info);
+      item.appendChild(badge);
+      els.osToolsList.appendChild(item);
+    }
+
+    els.osRecipesList.innerHTML = "";
+    for (const recipe of recipes) {
+      const item = document.createElement("div");
+      item.className = "os-item";
+      const info = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "os-item-title";
+      title.textContent = recipe.name;
+      const meta = document.createElement("div");
+      meta.className = "os-item-meta";
+      meta.textContent = recipe.args_schema?.length
+        ? `Args: ${recipe.args_schema.join(", ")}`
+        : "No parameters";
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "primary";
+      btn.textContent = "Run";
+      btn.addEventListener("click", async () => {
+        const rawHwnd = (els.recipeHwndInput.value || els.hwndInput.value || "").trim();
+        const hwnd = rawHwnd ? parseHwnd(rawHwnd) : null;
+        const goal = els.recipeGoalInput.value.trim() || null;
+        try {
+          const res = await invoke("execute_recipe", {
+            recipeName: recipe.name,
+            hwnd,
+            goal,
+          });
+          appendConsoleLog(`recipe ${recipe.name} (exit=${res.exit_code})`, res);
+          render(await invoke("get_snapshot"));
+        } catch (err) {
+          appendConsoleLog(`recipe ${recipe.name} error`, String(err));
+        }
+      });
+      item.appendChild(info);
+      item.appendChild(btn);
+      els.osRecipesList.appendChild(item);
+    }
+  } catch (err) {
+    setBanner(`OS catalog load failed: ${err}`, "error");
+  }
+}
+
+async function runArSh(args, stdinJson = null) {
+  if (!invoke) return;
+  try {
+    const res = await invoke("invoke_ar_sh", { args, stdinJson });
+    appendConsoleLog(`ar-sh ${args.join(" ")} (exit=${res.exit_code})`, res.response || res);
+    render(await invoke("get_snapshot"));
+  } catch (err) {
+    appendConsoleLog(`ar-sh ${args.join(" ")} error`, String(err));
+  }
+}
+
+els.btnRefreshOs?.addEventListener("click", refreshOsCatalog);
+els.btnArshWindows?.addEventListener("click", () => runArSh(["windows"]));
+els.btnArshStatus?.addEventListener("click", () => runArSh(["status"]));
+els.btnArshReset?.addEventListener("click", () => runArSh(["reset"]));
+els.btnArshExec?.addEventListener("click", () => {
+  const args = (els.arshArgsInput.value || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!args.length) return;
+  const stdinVal = els.arshStdinInput.value.trim();
+  runArSh(args, stdinVal || null);
+});
+
 async function bootstrap() {
   if (listen) {
     await listen("fsm-update", (ev) => {
@@ -350,6 +476,7 @@ async function bootstrap() {
   if (invoke) {
     render(await invoke("get_snapshot"));
     await refreshWindows();
+    await refreshOsCatalog();
   }
 }
 
