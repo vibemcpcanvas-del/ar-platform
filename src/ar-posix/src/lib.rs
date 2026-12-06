@@ -1,0 +1,326 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// An inclusive rectangle in normalized coordinates from 0 through 1000.
+///
+/// Bounds may have zero width or height. A point on the 1000 boundary is valid,
+/// and each axis must be ordered from its left/top edge to its right/bottom edge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NormalizedRect {
+    pub left: u16,
+    pub top: u16,
+    pub right: u16,
+    pub bottom: u16,
+}
+
+impl NormalizedRect {
+    /// Checks that every coordinate is in the inclusive range 0 through 1000 and the edges are ordered.
+    pub fn validate(&self) -> Result<(), PosixError> {
+        if [self.left, self.top, self.right, self.bottom]
+            .iter()
+            .any(|coordinate| *coordinate > 1000)
+        {
+            return Err(PosixError::OutOfRange);
+        }
+
+        if self.left > self.right || self.top > self.bottom {
+            return Err(PosixError::InvertedBounds);
+        }
+
+        Ok(())
+    }
+}
+
+/// A validation error for normalized rectangle coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum PosixError {
+    #[error("normalized rectangle coordinates must be in 0..=1000")]
+    OutOfRange,
+    #[error("normalized rectangle edges must be ordered")]
+    InvertedBounds,
+}
+
+/// POSIX-style status values used by the contract API.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PosixErrno {
+    Ok = 0,
+    Eintr = 4,
+    Eacces = 13,
+    Efocus = 16,
+    Enodev = 19,
+    Einval = 22,
+}
+
+/// An operation in a versioned action sequence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum PosixOp {
+    RelClick {
+        rect: NormalizedRect,
+        button: String,
+    },
+    TypeAscii {
+        text: String,
+    },
+    TypeSecret {
+        alias: String,
+    },
+    KeyPress {
+        make_code: u16,
+    },
+    WaitMs {
+        ms: u32,
+    },
+}
+
+impl PosixOp {
+    /// Validates operation fields covered by the contract.
+    pub fn validate(&self) -> Result<(), PosixErrno> {
+        match self {
+            Self::RelClick { rect, .. } => rect.validate().map_err(|_| PosixErrno::Einval),
+            Self::TypeAscii { text } if !text.is_ascii() => Err(PosixErrno::Einval),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A versioned sequence of POSIX automation operations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionSequenceV1 {
+    pub schema_version: String,
+    pub id: String,
+    pub name: String,
+    pub ops: Vec<PosixOp>,
+}
+
+impl ActionSequenceV1 {
+    /// Checks the schema version and validates every operation.
+    pub fn validate(&self) -> Result<(), PosixErrno> {
+        if self.schema_version != "ar-posix.v1" {
+            return Err(PosixErrno::Einval);
+        }
+
+        for op in &self.ops {
+            op.validate()?;
+        }
+
+        Ok(())
+    }
+}
+
+/// A serializable response envelope for kernel calls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyscallResponse<T> {
+    pub ok: bool,
+    pub errno: PosixErrno,
+    pub state: String,
+    pub data: Option<T>,
+    pub hint: Option<String>,
+}
+
+impl<T> SyscallResponse<T> {
+    /// Builds a successful response, optionally carrying data.
+    pub fn ok(state: impl Into<String>, data: Option<T>) -> Self {
+        Self {
+            ok: true,
+            errno: PosixErrno::Ok,
+            state: state.into(),
+            data,
+            hint: None,
+        }
+    }
+
+    /// Builds an error response with an optional user-facing hint.
+    pub fn err(errno: PosixErrno, state: impl Into<String>, hint: Option<String>) -> Self {
+        Self {
+            ok: false,
+            errno,
+            state: state.into(),
+            data: None,
+            hint,
+        }
+    }
+}
+
+/// A window descriptor returned by the ArPosixKernel list_windows method.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub hwnd: String,
+    pub title: String,
+    pub process_name: Option<String>,
+}
+
+/// The observable state of an automation kernel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KernelStatus {
+    pub armed: bool,
+    pub active_sequence_id: Option<String>,
+}
+
+/// Contract for a backend that implements the ar-posix kernel operations.
+pub trait ArPosixKernel {
+    fn list_windows(&self) -> SyscallResponse<Vec<WindowInfo>>;
+    fn arm_sequence(&mut self, sequence: &ActionSequenceV1) -> SyscallResponse<()>;
+    fn reset(&mut self) -> SyscallResponse<()>;
+    fn status(&self) -> SyscallResponse<KernelStatus>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_sequence() -> ActionSequenceV1 {
+        ActionSequenceV1 {
+            schema_version: "ar-posix.v1".to_owned(),
+            id: "sequence-1".to_owned(),
+            name: "Example".to_owned(),
+            ops: vec![
+                PosixOp::RelClick {
+                    rect: NormalizedRect {
+                        left: 0,
+                        top: 0,
+                        right: 1000,
+                        bottom: 1000,
+                    },
+                    button: "left".to_owned(),
+                },
+                PosixOp::TypeAscii {
+                    text: "hello 123".to_owned(),
+                },
+                PosixOp::TypeSecret {
+                    alias: "login-password".to_owned(),
+                },
+                PosixOp::KeyPress { make_code: 28 },
+                PosixOp::WaitMs { ms: 250 },
+            ],
+        }
+    }
+
+    #[test]
+    fn validates_action_sequences_and_schema_version() {
+        let sequence = valid_sequence();
+        assert_eq!(sequence.validate(), Ok(()));
+
+        let mut invalid_version = sequence.clone();
+        invalid_version.schema_version = "ar-posix.v2".to_owned();
+        assert_eq!(invalid_version.validate(), Err(PosixErrno::Einval));
+
+        let mut invalid_rectangle = sequence.clone();
+        if let PosixOp::RelClick { rect, .. } = &mut invalid_rectangle.ops[0] {
+            rect.right = 1001;
+        }
+        assert_eq!(invalid_rectangle.validate(), Err(PosixErrno::Einval));
+    }
+
+    #[test]
+    fn rejects_non_ascii_type_ascii_text() {
+        let op = PosixOp::TypeAscii {
+            text: "café".to_owned(),
+        };
+        assert_eq!(op.validate(), Err(PosixErrno::Einval));
+
+        let mut sequence = valid_sequence();
+        sequence.ops[1] = op;
+        assert_eq!(sequence.validate(), Err(PosixErrno::Einval));
+    }
+
+    #[test]
+    fn validates_normalized_rectangle_boundaries_and_order() {
+        let boundary_rect = NormalizedRect {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 1000,
+        };
+        assert_eq!(boundary_rect.validate(), Ok(()));
+
+        let degenerate_rect = NormalizedRect {
+            left: 1000,
+            top: 1000,
+            right: 1000,
+            bottom: 1000,
+        };
+        assert_eq!(degenerate_rect.validate(), Ok(()));
+
+        for rect in [
+            NormalizedRect {
+                left: 1001,
+                ..boundary_rect
+            },
+            NormalizedRect {
+                top: 1001,
+                ..boundary_rect
+            },
+            NormalizedRect {
+                right: 1001,
+                ..boundary_rect
+            },
+            NormalizedRect {
+                bottom: 1001,
+                ..boundary_rect
+            },
+        ] {
+            assert_eq!(rect.validate(), Err(PosixError::OutOfRange));
+        }
+
+        let inverted_horizontal = NormalizedRect {
+            left: 501,
+            right: 500,
+            ..boundary_rect
+        };
+        assert_eq!(
+            inverted_horizontal.validate(),
+            Err(PosixError::InvertedBounds)
+        );
+
+        let inverted_vertical = NormalizedRect {
+            top: 501,
+            bottom: 500,
+            ..boundary_rect
+        };
+        assert_eq!(
+            inverted_vertical.validate(),
+            Err(PosixError::InvertedBounds)
+        );
+    }
+
+    #[test]
+    fn serializes_and_deserializes_posix_op() {
+        let operation = PosixOp::TypeAscii {
+            text: "hello".to_owned(),
+        };
+        let json = serde_json::to_string(&operation).unwrap();
+        assert_eq!(json, r#"{"op":"type_ascii","text":"hello"}"#);
+        assert_eq!(serde_json::from_str::<PosixOp>(&json).unwrap(), operation);
+    }
+
+    #[test]
+    fn serializes_and_deserializes_action_sequence() {
+        let sequence = valid_sequence();
+        let json = serde_json::to_string(&sequence).unwrap();
+        let decoded = serde_json::from_str::<ActionSequenceV1>(&json).unwrap();
+        assert_eq!(decoded, sequence);
+        assert_eq!(decoded.validate(), Ok(()));
+    }
+
+    #[test]
+    fn serializes_and_deserializes_syscall_response() {
+        let response = SyscallResponse::ok("ready", Some(vec![1_u8, 2, 3]));
+        let json = serde_json::to_string(&response).unwrap();
+        let decoded = serde_json::from_str::<SyscallResponse<Vec<u8>>>(&json).unwrap();
+        assert_eq!(decoded, response);
+
+        let error = SyscallResponse::<()>::err(
+            PosixErrno::Eacces,
+            "denied",
+            Some("not authorized".to_owned()),
+        );
+        let error_json = serde_json::to_string(&error).unwrap();
+        assert_eq!(
+            serde_json::from_str::<SyscallResponse<()>>(&error_json).unwrap(),
+            error
+        );
+    }
+}

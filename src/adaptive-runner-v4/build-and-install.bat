@@ -1,0 +1,10 @@
+@echo off
+setlocal
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0build-and-install.ps1"
+if %errorlevel% neq 0 (
+    echo.
+    echo [ERROR] ?? ?? ?? ? ??? ??????. ? ??? ?????.
+    pause
+    exit /b %errorlevel%
+)
+pause

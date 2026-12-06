@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = [
+    "ar-posix",
+    "adaptive-runner-v4/src-tauri",
+    "ar-vlm-compiler/src-tauri",
+]

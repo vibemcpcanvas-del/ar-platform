@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adaptive Runner v4</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="title">adaptive-runner-v4</span>
+      <span id="state-pill" class="pill">S0DriverConnecting</span>
+    </div>
+    <div class="badges">
+      <span id="kernel-badge" class="badge badge-warn">KERNEL DISCONNECTED</span>
+      <span id="armed-badge" class="badge badge-muted">DISARMED</span>
+    </div>
+  </header>
+
+  <div id="status-banner" class="banner hidden" role="status"></div>
+
+  <section class="quick-bar">
+    <div class="quick-title">⚡ Quick Run (VLM & Saved Sequences)</div>
+    <div class="quick-row">
+      <select id="quick-seq-select" aria-label="Quick sequence">
+        <option value="">-- 1. Select Sequence --</option>
+      </select>
+      <select id="quick-win-select" aria-label="Quick target window">
+        <option value="">-- 2. Select Target Window --</option>
+      </select>
+      <button id="btn-quick-refresh" type="button" class="secondary">↻ Refresh</button>
+      <button id="btn-quick-arm" type="button" class="primary">⚡ 1-Click Arm (S1 → S6)</button>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="card" id="panel-edit">
+      <h2>1. Sequence Intent & Saved Library (S1–S3)</h2>
+      <div class="inline-row">
+        <select id="saved-select" aria-label="Saved sequences">
+          <option value="">-- Select Saved Sequence --</option>
+        </select>
+        <button id="btn-load-saved" type="button">Load (S1 → S4)</button>
+        <button id="btn-delete-saved" type="button" class="secondary">Delete</button>
+      </div>
+      <textarea
+        id="intent-input"
+        rows="4"
+        placeholder="id: portal-login
+name: Operator Login
+click 120,240,360,280 left
+type operator
+secret OPERATOR_PIN
+key ENTER"
+      ></textarea>
+      <div class="row">
+        <button id="btn-ai-map" type="button">Map Intent (S1 → S3)</button>
+        <button id="btn-reject" type="button" class="secondary">Reject (S3 → S1)</button>
+        <button id="btn-approve" type="button" class="primary">Approve (S3 → S4)</button>
+      </div>
+    </section>
+
+    <section class="card" id="panel-preview">
+      <h2>2. Visual Verification & Keyring Vault (S4–S5)</h2>
+      <p id="seq-meta" class="hint">No sequence mapped. Secrets are strictly masked as <code>••••</code>.</p>
+      <ol id="step-list" class="steps"></ol>
+      <div id="missing-secrets-box" class="alert-box hidden"></div>
+
+      <div class="vault-box">
+        <div class="vault-header">Windows Credential Manager (<code>{{SECRET:ALIAS}}</code>)</div>
+        <div class="inline-row">
+          <input id="secret-alias-input" type="text" placeholder="ALIAS (OPERATOR_PIN)" />
+          <input id="secret-value-input" type="password" placeholder="Secret value" autocomplete="off" />
+        </div>
+        <div class="row">
+          <button id="btn-store-secret" type="button">Store Secret</button>
+          <button id="btn-delete-secret" type="button" class="secondary">Remove</button>
+          <button id="btn-save" type="button" class="primary">Save & Verify (S4 → S5)</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="panel-target">
+      <h2>3. Target Window Lock & Arm (S5–S7)</h2>
+      <div class="field">
+        <label for="window-select">Select Visible Window (EnumWindows)</label>
+        <div class="inline-row">
+          <select id="window-select">
+            <option value="">-- Pick running window or enter manually --</option>
+          </select>
+          <button id="btn-refresh-windows" type="button">Refresh</button>
+        </div>
+      </div>
+      <div class="inline-fields">
+        <div class="field field-hwnd">
+          <label for="hwnd-input">Target HWND</label>
+          <input id="hwnd-input" type="text" placeholder="131284 / 0x200D4" />
+        </div>
+        <div class="field field-exe">
+          <label for="exe-input">Target Executable Path</label>
+          <input id="exe-input" type="text" placeholder="C:\Program Files\App\target.exe" />
+        </div>
+      </div>
+      <label class="checkbox">
+        <input id="target-confirm" type="checkbox" />
+        <span>Lock target HWND in authority_guard.rs (S5 → S6)</span>
+      </label>
+      <p class="hint">Click window <strong>X</strong> in S6 to minimize to tray and arm filter (→ S7). Press <code>CapsLock</code> in target to run (S8), or <code>ESC</code> to abort (S9).</p>
+    </section>
+
+    <section class="card" id="panel-error">
+      <h2>4. Execution / Lock & Recovery (S8–S9)</h2>
+      <p id="error-text" class="hint">No active error.</p>
+      <button id="btn-unlock" type="button" class="danger">Unlock & Reset to S1 (S9 → S1)</button>
+      <p class="hint">Hardware emergency abort (<code>ESC</code>) and focus-loss locks clear volatile secrets automatically and require explicit operator unlock.</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

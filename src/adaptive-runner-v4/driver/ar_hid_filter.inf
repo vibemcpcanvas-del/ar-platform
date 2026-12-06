@@ -1,0 +1,57 @@
+;
+; adaptive-runner-v4 — KMDF Upper Filter Driver INF (Keyboard + Mouse Class Stacks)
+; [IOCTL-01] IMPORTANT DEPLOYMENT NOTE:
+;   - Registering UpperFilters via INF FLG_ADDREG_APPEND (0x00010008) appends at the tail,
+;     which places the filter AFTER kbdclass/mouclass. Use `ar-filter-installer install`
+;     (SetupDiGetClassRegistryPropertyW / SetupDiSetClassRegistryPropertyW) to non-destructively
+;     insert "ArHidFilter" immediately BEFORE "kbdclass" and "mouclass" with automatic backup.
+;   - AddService intentionally omits %SPSVCINST_ASSOCSERVICE% and uses ErrorControl = 0
+;     (SERVICE_ERROR_IGNORE) so filter failure never bricks boot or keyboard input.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Keyboard
+ClassGuid   = {4D36E96B-E325-11CE-BFC1-08002BE10318}
+Provider    = %ManufacturerName%
+CatalogFile = ar_hid_filter.cat
+DriverVer   = 12/04/2026,4.4.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+ar_hid_filter.sys = 1,,
+
+[DefaultInstall.NTamd64]
+CopyFiles = ArFilter_CopyFiles
+
+[DefaultInstall.NTamd64.Services]
+; Intentionally omit %SPSVCINST_ASSOCSERVICE% (flags left empty for filter service)
+AddService = ArHidFilter, , ArFilter_Service_Inst
+
+[DefaultInstall.NTamd64.Wdf]
+KmdfService = ArHidFilter, ArFilter_wdfsect
+
+[ArFilter_wdfsect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[ArFilter_CopyFiles]
+ar_hid_filter.sys
+
+[ArFilter_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 0 ; SERVICE_ERROR_IGNORE
+ServiceBinary  = %13%\ar_hid_filter.sys
+LoadOrderGroup = Keyboard Port
+
+[Strings]
+ManufacturerName = "Adaptive Runner v4"
+DiskName         = "Adaptive Runner v4 KMDF Filter Disk"
+ServiceDesc      = "Adaptive Runner v4 HID Upper Filter Driver"

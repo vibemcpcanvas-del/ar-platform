@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/catalog.v1.json",
+  "title": "ArPlatformCatalogV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "platform_root", "all_ok", "tools"],
+  "properties": {
+    "schema_version": { "const": "catalog.v1" },
+    "platform_root": { "type": "string" },
+    "all_ok": { "type": "boolean" },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "binary", "role", "stdin", "stdout", "expected_sha256", "actual_sha256", "integrity"],
+        "properties": {
+          "name": { "type": "string" },
+          "binary": { "type": "string" },
+          "role": { "type": "string" },
+          "stdin": { "type": "string" },
+          "stdout": { "type": "string" },
+          "expected_sha256": { "type": ["string", "null"] },
+          "actual_sha256": { "type": ["string", "null"] },
+          "integrity": { "type": "string", "enum": ["PASS", "MISMATCH", "MISSING"] }
+        }
+      }
+    }
+  }
+}

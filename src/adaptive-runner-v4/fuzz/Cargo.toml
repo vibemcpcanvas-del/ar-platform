@@ -1,0 +1,20 @@
+[package]
+name = "adaptive-runner-v4-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+zeroize = "1.9"
+adaptive-runner-v4 = { path = "../src-tauri", default-features = false }
+
+[[bin]]
+name = "fsm_fuzz"
+path = "fuzz_targets/fsm_fuzz.rs"
+test = false
+doc = false
+bench = false

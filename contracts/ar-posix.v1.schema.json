@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-posix.v1.schema.json",
+  "title": "ActionSequenceV1",
+  "description": "POSIX-style normalized action sequence contract for ar-vlm-compiler and ar-sh / adaptive-runner-v4.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "ops"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "ar-posix.v1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ops": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PosixOp"
+      }
+    }
+  },
+  "$defs": {
+    "NormalizedRect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "top", "right", "bottom"],
+      "properties": {
+        "left": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "top": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "right": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "bottom": { "type": "integer", "minimum": 0, "maximum": 1000 }
+      }
+    },
+    "PosixOp": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "rect", "button"],
+          "properties": {
+            "op": { "const": "rel_click" },
+            "rect": { "$ref": "#/$defs/NormalizedRect" },
+            "button": { "type": "string", "enum": ["left", "right", "middle"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "text"],
+          "properties": {
+            "op": { "const": "type_ascii" },
+            "text": { "type": "string", "pattern": "^[\\x00-\\x7F]*$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "alias"],
+          "properties": {
+            "op": { "const": "type_secret" },
+            "alias": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "make_code"],
+          "properties": {
+            "op": { "const": "key_press" },
+            "make_code": { "type": "integer", "minimum": 0, "maximum": 65535 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["op", "ms"],
+          "properties": {
+            "op": { "const": "wait_ms" },
+            "ms": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          }
+        }
+      ]
+    }
+  }
+}

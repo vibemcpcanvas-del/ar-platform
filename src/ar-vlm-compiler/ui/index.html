@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>AR VLM Compiler</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">VLM STUDIO</span>
+      <h1>ar-vlm-compiler</h1>
+    </div>
+    <div class="meta" id="targetMeta">대상 창을 선택하세요</div>
+  </header>
+
+  <main class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>1. 대상 창(HWND) 및 시각 검증</h2>
+        <button id="btnRefresh" class="btn secondary">창 새로고침</button>
+      </div>
+
+      <div class="row">
+        <select id="winSelect"></select>
+        <button id="btnPreview" class="btn secondary">캡처 미리보기</button>
+      </div>
+
+      <div class="preview-box">
+        <img id="previewImg" alt="Client Preview" />
+        <div id="previewEmpty" class="placeholder">창을 선택하면 클라이언트 영역 캡처 및 VLM 클릭 바운딩 박스 오버레이가 표시됩니다.</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>2. 자연어 컴파일</h2>
+        <select id="modelSelect" class="compact">
+          <option value="gemini-3-8-flash" selected>gemini-3-8-flash</option>
+          <option value="gemini-4-argon">gemini-4-argon</option>
+          <option value="gemini-4-carbon">gemini-4-carbon</option>
+          <option value="gpt-6-2-astra">gpt-6-2-astra</option>
+          <option value="kimi-k3-1-pro">kimi-k3-1-pro</option>
+        </select>
+      </div>
+
+      <label for="goalInput">자동화 지시문 (Goal)</label>
+      <textarea id="goalInput" rows="3" placeholder="예: 상단 검색창을 클릭하고 bluetooth 라고 입력한 뒤 엔터를 눌러줘"></textarea>
+
+      <div class="opts">
+        <label class="chk"><input type="checkbox" id="chkClipboard" checked /> JSON을 클립보드에 복사</label>
+      </div>
+
+      <button id="btnCompile" class="btn primary full">ActionSequenceV1 생성</button>
+
+      <div class="panel-head mt">
+        <h2>3. 생성된 ActionSequenceV1 JSON</h2>
+        <div class="actions">
+          <button id="btnCopy" class="btn secondary">JSON 복사</button>
+          <button id="btnRateUp" class="btn good" disabled>👍 Up</button>
+          <button id="btnRateDown" class="btn bad" disabled>👎 Down</button>
+        </div>
+      </div>
+      <textarea id="dslOut" rows="8" spellcheck="false" placeholder="ActionSequenceV1 JSON이 여기에 출력됩니다..."></textarea>
+
+      <div id="statusBar" class="status">준비 완료</div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

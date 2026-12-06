@@ -1,0 +1,40 @@
+[package]
+name = "ar-vlm-compiler"
+version = "0.3.0"
+edition = "2021"
+
+[lib]
+name = "ar_vlm_compiler_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ar-vlm-compiler"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+ar-posix = { path = "../../ar-posix" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2.12", features = [] }
+thiserror = "2.0"
+
+[build-dependencies]
+tauri-build = { version = "2.7" }
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_DataExchange",
+    "Win32_System_Console",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+]

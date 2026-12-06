@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7E2D9D6E-4A3F-4B21-9A7C-9D8E4F120A43}</ProjectGuid>
+    <TemplateGuid>{1bc93793-694f-48fe-9372-81e2b05556fd}</TemplateGuid>
+    <TargetFrameworkVersion>v4.5</TargetFrameworkVersion>
+    <MinimumVisualStudioVersion>12.0</MinimumVisualStudioVersion>
+    <Configuration>Release</Configuration>
+    <Platform>x64</Platform>
+    <RootNamespace>ar_hid_filter</RootNamespace>
+    <TargetName>ar_hid_filter</TargetName>
+  </PropertyGroup>
+  <PropertyGroup>
+    <NuGetWdkRoot>$(MSBuildProjectDirectory)\packages\Microsoft.Windows.WDK.x64\c\</NuGetWdkRoot>
+    <NuGetSdkRoot>$(MSBuildProjectDirectory)\packages\Microsoft.Windows.SDK.CPP\c\</NuGetSdkRoot>
+    <NuGetWdkVersionFolder Condition="Exists('$(NuGetWdkRoot)build\10.0.28000.0\WindowsDriver.Common.props')">10.0.28000.0</NuGetWdkVersionFolder>
+    <NuGetWdkVersionFolder Condition="'$(NuGetWdkVersionFolder)' == '' and Exists('$(NuGetWdkRoot)build\10.0.26100.0\WindowsDriver.Common.props')">10.0.26100.0</NuGetWdkVersionFolder>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <TargetVersion>Windows10</TargetVersion>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset Condition="'$(NuGetWdkVersionFolder)' != ''">$(DefaultPlatformToolset)</PlatformToolset>
+    <PlatformToolset Condition="'$(PlatformToolset)' == ''">WindowsKernelModeDriver10.0</PlatformToolset>
+    <ConfigurationType>Driver</ConfigurationType>
+    <DriverType>KMDF</DriverType>
+    <DriverTargetPlatform>Universal</DriverTargetPlatform>
+    <Driver_SpectreMitigation>Spectre</Driver_SpectreMitigation>
+    <WindowsTargetPlatformVersion Condition="'$(NuGetWdkVersionFolder)' != ''">$(NuGetWdkVersionFolder)</WindowsTargetPlatformVersion>
+    <TargetPlatformVersion Condition="'$(NuGetWdkVersionFolder)' != ''">$(NuGetWdkVersionFolder)</TargetPlatformVersion>
+  </PropertyGroup>
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and Exists('$(NuGetSdkRoot)..\build\native\Microsoft.Windows.SDK.cpp.props')" Project="$(NuGetSdkRoot)..\build\native\Microsoft.Windows.SDK.cpp.props" />
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and Exists('$(MSBuildProjectDirectory)\packages\Microsoft.Windows.SDK.CPP.x64\build\native\Microsoft.Windows.SDK.cpp.x64.props')" Project="$(MSBuildProjectDirectory)\packages\Microsoft.Windows.SDK.CPP.x64\build\native\Microsoft.Windows.SDK.cpp.x64.props" />
+  <PropertyGroup Condition="'$(NuGetWdkVersionFolder)' != ''">
+    <WindowsSdkDir>$(NuGetSdkRoot)</WindowsSdkDir>
+    <WindowsSdkDir_10>$(NuGetSdkRoot)</WindowsSdkDir_10>
+    <UCRTContentRoot>$(NuGetSdkRoot)</UCRTContentRoot>
+    <WindowsSDKVersionedBinRoot>$(NuGetSdkRoot)bin\$(NuGetWdkVersionFolder)</WindowsSDKVersionedBinRoot>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Condition="'$(NuGetWdkVersionFolder)' != ''">
+    <WDKContentRoot>$(NuGetWdkRoot)</WDKContentRoot>
+    <WDKBuildFolder>$(NuGetWdkVersionFolder)</WDKBuildFolder>
+    <WDKBinRoot>$(NuGetWdkRoot)bin\$(NuGetWdkVersionFolder)</WDKBinRoot>
+    <WDK_NuGet>true</WDK_NuGet>
+    <IsKernelModeToolset>true</IsKernelModeToolset>
+  </PropertyGroup>
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and Exists('$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\WindowsDriver.Default.props')" Project="$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\WindowsDriver.Default.props" />
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and Exists('$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\x64\WindowsKernelModeDriver\WDK.x64.WindowsKernelModeDriver.props')" Project="$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\x64\WindowsKernelModeDriver\WDK.x64.WindowsKernelModeDriver.props" />
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and Exists('$(NuGetWdkRoot)DesignTime\CommonConfiguration\Neutral\WDK\$(NuGetWdkVersionFolder)\WDK.props')" Project="$(NuGetWdkRoot)DesignTime\CommonConfiguration\Neutral\WDK\$(NuGetWdkVersionFolder)\WDK.props" />
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and '$(Valid_NTTARGETVERSIONS)' == '' and Exists('$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\x64\ImportAfter\WDK.x64.WindowsKernelModeDriver.Platform.props')" Project="$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\x64\ImportAfter\WDK.x64.WindowsKernelModeDriver.Platform.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <DebuggerFlavor>DbgengKernelDebugger</DebuggerFlavor>
+    <EnableInf2cat>true</EnableInf2cat>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>POOL_NX_OPTIN=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <TreatWarningAsError>true</TreatWarningAsError>
+      <WarningLevel>Level4</WarningLevel>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>wdmsec.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalOptions>/INTEGRITYCHECK %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <FilesToPackage Include="$(TargetPath)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="ar_filter_ioctl.h" />
+    <ClCompile Include="ar_hid_filter.c" />
+    <Inf Include="ar_hid_filter.inf" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Condition="'$(NuGetWdkVersionFolder)' != '' and '$(VsBuildTaskBinarySuffix)' == '' and Exists('$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\WindowsDriver.Common.targets')" Project="$(NuGetWdkRoot)build\$(NuGetWdkVersionFolder)\WindowsDriver.Common.targets" />
+</Project>

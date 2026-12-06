@@ -1,0 +1,23 @@
+name = "ar-vlm-compiler"
+binary = "bin/ar-vlm-compiler.exe"
+role = "Pure GNU-style VLM action sequence compiler"
+contract = "contracts/ar-posix.v1.schema.json"
+
+[io]
+stdin = "none"
+stdout = "ActionSequenceV1 JSON (`schema_version = \"ar-posix.v1\"`) when `--cli` is passed"
+stderr = "Progress and diagnostic logs only"
+
+[commands.cli]
+args = ["--cli", "--hwnd", "<DECIMAL_OR_0xHEX>", "--goal", "<GOAL>"]
+optional_args = ["--offline-plan <PATH>"]
+stdout_schema = "contracts/ar-posix.v1.schema.json"
+
+[constraints]
+kernel_coupling = false
+ime_policy_emission = false
+normalized_coordinates = "0..=1000"
+
+[errno]
+ok = 0
+einval = 22

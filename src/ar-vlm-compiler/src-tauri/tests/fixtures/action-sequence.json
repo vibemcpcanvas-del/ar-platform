@@ -1,0 +1,33 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "offline-cli-test",
+  "name": "Offline CLI test",
+  "ops": [
+    {
+      "op": "rel_click",
+      "rect": {
+        "left": 125,
+        "top": 200,
+        "right": 375,
+        "bottom": 450
+      },
+      "button": "left"
+    },
+    {
+      "op": "type_ascii",
+      "text": "test query"
+    },
+    {
+      "op": "type_secret",
+      "alias": "LOGIN_PASSWORD"
+    },
+    {
+      "op": "key_press",
+      "make_code": 28
+    },
+    {
+      "op": "wait_ms",
+      "ms": 250
+    }
+  ]
+}

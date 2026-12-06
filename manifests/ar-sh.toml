@@ -1,0 +1,40 @@
+name = "ar-sh"
+binary = "bin/ar-sh.exe"
+role = "LLM headless kernel CLI (S1 -> S7 arming, window inspection, S9 -> S1 recovery)"
+contract = "contracts/ar-posix.v1.schema.json"
+
+[env]
+AR_PLATFORM_HOME = "D:\\ar-platform"
+state_dir = "state/sequences"
+fallback_state_dir = "%APPDATA%\\AdaptiveRunnerV4\\sequences"
+
+[io]
+stdin = "ActionSequenceV1 JSON (required for `arm` subcommand)"
+stdout = "Deterministic single-line SyscallResponse<T> JSON"
+stderr = "Diagnostics only (never mixed into stdout)"
+
+[commands.windows]
+args = ["windows"]
+stdout_data = "WindowInfo[]"
+
+[commands.arm]
+args = ["arm", "--hwnd", "<DECIMAL_OR_0xHEX>"]
+stdin = "ActionSequenceV1"
+stdout_data = "null"
+side_effects = "Validates sequence, saves atomically to state/sequences/<id>.json, locks HWND, arms S1 -> S7"
+
+[commands.status]
+args = ["status"]
+stdout_data = "KernelStatus { armed: bool, active_sequence_id: string | null }"
+
+[commands.reset]
+args = ["reset"]
+stdout_data = "null"
+
+[errno]
+ok = 0
+eintr = 4
+eacces = 13
+efocus = 16
+enodev = 19
+einval = 22

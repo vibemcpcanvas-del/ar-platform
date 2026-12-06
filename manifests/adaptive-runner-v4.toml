@@ -1,0 +1,29 @@
+name = "adaptive-runner-v4"
+binary = "bin/adaptive-runner-v4.exe"
+role = "Human-supervised Tauri GUI & Fail-Closed execution kernel"
+contract = "contracts/ar-posix.v1.schema.json"
+
+[env]
+AR_PLATFORM_HOME = "D:\\ar-platform"
+state_dir = "state/sequences"
+fallback_state_dir = "%APPDATA%\\AdaptiveRunnerV4\\sequences"
+
+[io]
+stdin = "none (GUI IPC via Tauri commands)"
+stdout = "none (GUI)"
+stderr = "Application diagnostics"
+args = []
+
+[invariants]
+focus_guard = "HWND focus match enforced by authority_guard.rs"
+arming = "Physical Caps Lock arming / ESC immediate abort"
+secret_masking = "Raw secret tokens never persisted or returned to UI"
+live_coordinate_mapping = "ClientToScreen + GetClientRect at execution time"
+
+[errno]
+ok = 0
+eintr = 4
+eacces = 13
+efocus = 16
+enodev = 19
+einval = 22

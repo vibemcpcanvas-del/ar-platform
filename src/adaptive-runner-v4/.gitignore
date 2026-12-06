@@ -1,0 +1,47 @@
+# Rust / Cargo build outputs
+target/
+**/target/
+Cargo.lock
+fuzz/corpus/
+fuzz/artifacts/
+
+# OpenSSF Binary-Artifacts = 10/10: Ban all compiled binaries & signing keys
+*.sys
+*.exe
+*.dll
+*.pdb
+*.pfx
+*.cer
+*.cat
+*.lib
+*.obj
+*.exp
+*.msi
+*.nsis
+*.AppImage
+*.deb
+*.rpm
+
+# Tauri / Frontend / OS / Editor artifacts
+node_modules/
+dist/
+src-tauri/gen/
+driver/packages/
+driver/x64/
+driver/ar_hid_filter/
+driver.ddf
+ar_drv_pkg/
+release-artifacts/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Strictly forbidden runtime/log artifacts ([FACT-04])
+*.arlog
+*.onnx
+*.py
+*.pyc
+__pycache__/
