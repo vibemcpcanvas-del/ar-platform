@@ -1,10 +1,26 @@
 const invoke = window.__TAURI__?.core?.invoke;
+const Channel = window.__TAURI__?.core?.Channel;
 const listen = window.__TAURI__?.event?.listen;
 
 const els = {
   statePill: document.getElementById("state-pill"),
+  btFsmBadge: document.getElementById("bt-fsm-badge"),
+  capslockLed: document.getElementById("capslock-led"),
+  uipiBadge: document.getElementById("uipi-badge"),
   kernelBadge: document.getElementById("kernel-badge"),
   armedBadge: document.getElementById("armed-badge"),
+  btProfileInput: document.getElementById("bt-profile-input"),
+  btTreeInput: document.getElementById("bt-tree-input"),
+  btnBtSave: document.getElementById("btn-bt-save"),
+  btnBtStart: document.getElementById("btn-bt-start"),
+  btnBtStop: document.getElementById("btn-bt-stop"),
+  telNode: document.getElementById("tel-node"),
+  telCycle: document.getElementById("tel-cycle"),
+  telSweep: document.getElementById("tel-sweep"),
+  telTimers: document.getElementById("tel-timers"),
+  telXy: document.getElementById("tel-xy"),
+  telGuards: document.getElementById("tel-guards"),
+  telDriftLog: document.getElementById("tel-drift-log"),
   statusBanner: document.getElementById("status-banner"),
   quickSeqSelect: document.getElementById("quick-seq-select"),
   quickWinSelect: document.getElementById("quick-win-select"),
@@ -339,6 +355,93 @@ window.addEventListener("focus", async () => {
   }
 });
 
+let btConfigCache = null;
+
+function renderTelemetry(frame) {
+  if (!frame) return;
+  if (els.btFsmBadge) {
+    els.btFsmBadge.textContent = frame.fsm_state;
+    els.btFsmBadge.className =
+      frame.fsm_state === "S9 LOCKED"
+        ? "badge badge-danger"
+        : frame.fsm_state === "S8 RUNNING" || frame.fsm_state === "S7 ARMED"
+          ? "badge badge-ok"
+          : frame.fsm_state === "S7 PAUSED"
+            ? "badge badge-warn"
+            : "badge badge-muted";
+  }
+  if (els.capslockLed) {
+    els.capslockLed.textContent = frame.capslock_on ? "CAPS ON" : "CAPS OFF";
+    els.capslockLed.className = frame.capslock_on ? "badge badge-ok" : "badge badge-warn";
+  }
+  if (els.uipiBadge) {
+    els.uipiBadge.className = frame.uipi_alarm ? "badge badge-danger" : "badge badge-muted hidden";
+  }
+  if (els.telNode) els.telNode.textContent = frame.active_node || "-";
+  if (els.telCycle) els.telCycle.textContent = String(frame.cycle);
+  if (els.telSweep) els.telSweep.textContent = `${frame.loot_elapsed_ms} / 95000 ms`;
+  if (els.telTimers) els.telTimers.textContent = `${frame.fountain_due} / ${frame.burst_due}`;
+  if (els.telXy) els.telXy.textContent = `${frame.player_x}, ${frame.player_y}`;
+  if (els.telGuards) els.telGuards.textContent = `${frame.rune_detected} / ${frame.modal_detected}`;
+
+  if (els.telDriftLog && frame.cycle > 0) {
+    const li = document.createElement("li");
+    li.textContent = `#${frame.cycle} [${frame.fsm_state}] node=${frame.active_node || "-"} pred=${frame.predicted_ms}ms obs=${frame.observed_state} drift=${frame.drift_ms}ms`;
+    els.telDriftLog.prepend(li);
+    while (els.telDriftLog.children.length > 8) {
+      els.telDriftLog.removeChild(els.telDriftLog.lastChild);
+    }
+  }
+}
+
+async function saveBtConfig() {
+  if (!invoke) return null;
+  const nextCfg = {
+    hwnd: els.hwndInput.value.trim() || null,
+    profile_path: els.btProfileInput.value.trim(),
+    tree_path: els.btTreeInput.value.trim(),
+    platform_root: btConfigCache?.platform_root || "D:\\ar-platform",
+    seed: btConfigCache?.seed || 4000,
+  };
+  try {
+    btConfigCache = await invoke("set_bt_config", { config: nextCfg });
+    setBanner("Saved BT config.", "ok");
+    return btConfigCache;
+  } catch (err) {
+    setBanner(String(err), "error");
+    return null;
+  }
+}
+
+if (els.btnBtSave) {
+  els.btnBtSave.addEventListener("click", saveBtConfig);
+}
+
+if (els.btnBtStart) {
+  els.btnBtStart.addEventListener("click", async () => {
+    if (!invoke) return;
+    await saveBtConfig();
+    try {
+      const msg = await invoke("start_bt_loop");
+      setBanner(msg, "ok");
+    } catch (err) {
+      setBanner(String(err), "error");
+    }
+  });
+}
+
+if (els.btnBtStop) {
+  els.btnBtStop.addEventListener("click", async () => {
+    if (!invoke) return;
+    try {
+      await invoke("stop_bt_loop");
+      setBanner("Stopped BT loop and released directional keys.", "info");
+    } catch (err) {
+      setBanner(String(err), "error");
+    }
+  });
+}
+
 async function bootstrap() {
   if (listen) {
     await listen("fsm-update", (ev) => {
@@ -350,6 +453,21 @@ async function bootstrap() {
   if (invoke) {
     render(await invoke("get_snapshot"));
     await refreshWindows();
+    try {
+      btConfigCache = await invoke("get_bt_config");
+      if (els.btProfileInput) els.btProfileInput.value = btConfigCache.profile_path || "";
+      if (els.btTreeInput) els.btTreeInput.value = btConfigCache.tree_path || "";
+      if (btConfigCache.hwnd && !els.hwndInput.value.trim()) {
+        els.hwndInput.value = btConfigCache.hwnd;
+      }
+    } catch (_) {}
+    if (Channel) {
+      const ch = new Channel();
+      ch.onmessage = (frame) => renderTelemetry(frame);
+      try {
+        await invoke("subscribe_telemetry", { channel: ch });
+      } catch (_) {}
+    }
   }
 }
 

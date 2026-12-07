@@ -5,6 +5,7 @@
 
 pub mod ar_posix_adapter;
 pub mod authority_guard;
+pub mod bt_runtime;
 pub mod hid_ioctl;
 pub mod keyring_store;
 pub mod motor_executor;
@@ -24,7 +25,11 @@ pub mod app {
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::{AppHandle, Emitter, Manager, State as TauriState, WindowEvent};
 
+    use crate::ar_posix_adapter::convert_sequence;
     use crate::authority_guard::{AuthorityGuard, Win32ForegroundProbe};
+    use crate::bt_runtime::{
+        format_fsm_badge, BtConfig, BtRuntimeState, TelemetryFrame,
+    };
     use crate::hid_ioctl::{ArHidDriver, DriverError, HidDriverTransport, KernelTrigger};
     use crate::keyring_store::{
         missing_secret_aliases, os_secret_vault, sequence_secret_aliases, SecretVault,
@@ -664,6 +669,272 @@ pub mod app {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     }
 
+    #[tauri::command]
+    async fn get_bt_config(bt_rt: TauriState<'_, BtRuntimeState>) -> Result<BtConfig, String> {
+        let cfg = bt_rt.config.lock().map_err(|e| e.to_string())?.clone();
+        Ok(cfg)
+    }
+
+    #[tauri::command]
+    async fn set_bt_config(
+        bt_rt: TauriState<'_, BtRuntimeState>,
+        config: BtConfig,
+    ) -> Result<BtConfig, String> {
+        let mut guard = bt_rt.config.lock().map_err(|e| e.to_string())?;
+        *guard = config.clone();
+        Ok(config)
+    }
+
+    #[tauri::command]
+    async fn subscribe_telemetry(
+        bt_rt: TauriState<'_, BtRuntimeState>,
+        rt: TauriState<'_, RuntimeState>,
+        channel: tauri::ipc::Channel<TelemetryFrame>,
+    ) -> Result<(), String> {
+        let initial = {
+            let fsm = rt.fsm.lock().map_err(|e| e.to_string())?;
+            let paused = bt_rt.controller.is_paused();
+            TelemetryFrame {
+                cycle: 0,
+                fsm_state: format_fsm_badge(fsm.state(), paused).to_string(),
+                capslock_on: bt_rt.controller.is_capslock_on(),
+                paused,
+                uipi_alarm: bt_rt.controller.uipi_alarm.load(Ordering::Acquire),
+                active_node: None,
+                player_x: 500,
+                player_y: 500,
+                rune_detected: false,
+                modal_detected: false,
+                summon_a_expired: false,
+                summon_b_expired: false,
+                loot_elapsed_ms: 0,
+                fountain_due: false,
+                burst_due: false,
+                predicted_ms: 0,
+                observed_state: "IDLE".to_string(),
+                drift_ms: 0,
+            }
+        };
+        let _ = channel.send(initial);
+        let mut slot = bt_rt.telemetry_channel.lock().map_err(|e| e.to_string())?;
+        *slot = Some(channel);
+        Ok(())
+    }
+
+    fn send_telemetry(app: &AppHandle, frame: TelemetryFrame) {
+        let bt_rt = app.state::<BtRuntimeState>();
+        if let Ok(guard) = bt_rt.telemetry_channel.lock() {
+            if let Some(ch) = guard.as_ref() {
+                let _ = ch.send(frame);
+            }
+        };
+    }
+
+    #[tauri::command]
+    async fn start_bt_loop(app: AppHandle) -> Result<String, String> {
+        let rt = app.state::<RuntimeState>();
+        let bt_rt = app.state::<BtRuntimeState>();
+        if bt_rt.loop_running.swap(true, Ordering::AcqRel) {
+            return Ok("BT loop already running".to_string());
+        }
+
+        let cfg = bt_rt.config.lock().map_err(|e| e.to_string())?.clone();
+        let hwnd_raw = cfg
+            .hwnd
+            .clone()
+            .filter(|h| !h.trim().is_empty())
+            .ok_or_else(|| {
+                bt_rt.loop_running.store(false, Ordering::Release);
+                "Target HWND is required for live BT loop".to_string()
+            })?;
+        let hwnd_u64 = ar_run::bt::parse_hwnd_u64(&hwnd_raw).map_err(|e| {
+            bt_rt.loop_running.store(false, Ordering::Release);
+            e
+        })?;
+
+        let driver = rt
+            .driver
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone()
+            .ok_or_else(|| {
+                bt_rt.loop_running.store(false, Ordering::Release);
+                "Fail-Closed: ArHidFilter driver not connected (SendInput fallback forbidden)"
+                    .to_string()
+            })?;
+
+        let mut cycle_state = ar_run::bt::BtCycleState::load(
+            std::path::Path::new(&cfg.platform_root),
+            std::path::Path::new(&cfg.profile_path),
+            std::path::Path::new(&cfg.tree_path),
+        )
+        .map_err(|e| {
+            bt_rt.loop_running.store(false, Ordering::Release);
+            e
+        })?;
+
+        let app_thread = app.clone();
+        std::thread::Builder::new()
+            .name("ar-bt-resident-loop".to_string())
+            .spawn(move || {
+                let rt = app_thread.state::<RuntimeState>();
+                let bt_rt = app_thread.state::<BtRuntimeState>();
+                let mut capture = ar_run::ports::ArProbeCaptureAdapter::default();
+                let mut sensor_pack =
+                    maple_hunter::MapleHunterSensorPack::new(maple_hunter::MapleHunterConfig::default());
+                let fg_probe = Win32ForegroundProbe;
+                let screen_probe = Win32ScreenProbe;
+                let client_area_probe = Win32ClientAreaProbe;
+                let ime_probe = LiveImeProbe;
+
+                while bt_rt.loop_running.load(Ordering::Acquire) {
+                    let paused = bt_rt.controller.is_paused();
+                    let fsm_state = rt.fsm.lock().map(|f| f.state()).unwrap_or(State::S9ErrorLocked);
+                    if fsm_state == State::S9ErrorLocked {
+                        bt_rt.loop_running.store(false, Ordering::Release);
+                        break;
+                    }
+                    if paused || fsm_state != State::S8RealtimeMotorLoop {
+                        std::thread::sleep(Duration::from_millis(50));
+                        continue;
+                    }
+
+                    let tick_start = std::time::Instant::now();
+                    let predicted_ms = cycle_state.loop_interval_ms;
+                    match ar_run::bt::step_bt_cycle(
+                        &mut cycle_state,
+                        hwnd_u64,
+                        &mut capture,
+                        &mut sensor_pack,
+                        cfg.seed,
+                    ) {
+                        Ok(outcome) => {
+                            if let Some(reason) = outcome.abort_reason.as_deref() {
+                                let abort_reason = if reason == "esc_abort" {
+                                    AbortReason::PhysicalEscAbort
+                                } else {
+                                    AbortReason::FocusLost
+                                };
+                                if let Ok(mut fsm) = rt.fsm.lock() {
+                                    let guard = rt.guard.lock().expect("guard lock poisoned");
+                                    bt_rt.controller.apply_emergency_lock(
+                                        &mut fsm,
+                                        &guard,
+                                        &*driver,
+                                        abort_reason,
+                                    );
+                                }
+                                emit_snapshot(&app_thread, &rt);
+                                bt_rt.loop_running.store(false, Ordering::Release);
+                                break;
+                            }
+
+                            if let Some(seq_v1) = outcome.selected_sequence.as_ref() {
+                                if let Ok(action_seq) = convert_sequence(seq_v1) {
+                                    let worker_guard = rt.guard.lock().expect("guard lock poisoned").clone();
+                                    let seed_bits = cfg.seed.saturating_add(outcome.cycle as u64);
+                                    if let Err(err_reason) = execute_sequence(
+                                        &action_seq,
+                                        seed_bits,
+                                        &*driver,
+                                        &worker_guard,
+                                        &fg_probe,
+                                        &screen_probe,
+                                        &client_area_probe,
+                                        &ime_probe,
+                                        &*rt.vault,
+                                    ) {
+                                        if err_reason == AbortReason::ImeBlocked {
+                                            bt_rt.controller.uipi_alarm.store(true, Ordering::Release);
+                                        }
+                                        if !bt_rt.controller.is_paused() {
+                                            if let Ok(mut fsm) = rt.fsm.lock() {
+                                                let guard = rt.guard.lock().expect("guard lock poisoned");
+                                                bt_rt.controller.apply_emergency_lock(
+                                                    &mut fsm,
+                                                    &guard,
+                                                    &*driver,
+                                                    err_reason,
+                                                );
+                                            }
+                                            emit_snapshot(&app_thread, &rt);
+                                            bt_rt.loop_running.store(false, Ordering::Release);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+
+                            let elapsed_ms = tick_start.elapsed().as_millis() as i64;
+                            let drift_ms = elapsed_ms - (predicted_ms as i64);
+                            let st_now = rt.fsm.lock().map(|f| f.state()).unwrap_or(State::S7ArmedTray);
+                            let paused_now = bt_rt.controller.is_paused();
+                            send_telemetry(
+                                &app_thread,
+                                TelemetryFrame {
+                                    cycle: outcome.cycle,
+                                    fsm_state: format_fsm_badge(st_now, paused_now).to_string(),
+                                    capslock_on: bt_rt.controller.is_capslock_on(),
+                                    paused: paused_now,
+                                    uipi_alarm: bt_rt.controller.uipi_alarm.load(Ordering::Acquire),
+                                    active_node: outcome.active_block,
+                                    player_x: outcome.player_x,
+                                    player_y: outcome.player_y,
+                                    rune_detected: outcome.rune_detected,
+                                    modal_detected: outcome.modal_detected,
+                                    summon_a_expired: outcome.summon_a_expired,
+                                    summon_b_expired: outcome.summon_b_expired,
+                                    loot_elapsed_ms: outcome.loot_elapsed_ms,
+                                    fountain_due: outcome.fountain_due,
+                                    burst_due: outcome.burst_due,
+                                    predicted_ms,
+                                    observed_state: format!(
+                                        "xy=({},{}) rune={} modal={}",
+                                        outcome.player_x,
+                                        outcome.player_y,
+                                        outcome.rune_detected,
+                                        outcome.modal_detected
+                                    ),
+                                    drift_ms,
+                                },
+                            );
+                        }
+                        Err(e) => {
+                            if e.contains("Access") || e.contains("UIPI") {
+                                bt_rt.controller.uipi_alarm.store(true, Ordering::Release);
+                            }
+                            if let Ok(mut fsm) = rt.fsm.lock() {
+                                let guard = rt.guard.lock().expect("guard lock poisoned");
+                                bt_rt.controller.apply_emergency_lock(
+                                    &mut fsm,
+                                    &guard,
+                                    &*driver,
+                                    AbortReason::FocusLost,
+                                );
+                            }
+                            emit_snapshot(&app_thread, &rt);
+                            bt_rt.loop_running.store(false, Ordering::Release);
+                            break;
+                        }
+                    }
+                }
+            })
+            .map_err(|e| format!("failed to spawn BT loop thread: {e}"))?;
+
+        Ok("BT loop started".to_string())
+    }
+
+    #[tauri::command]
+    async fn stop_bt_loop(app: AppHandle) -> Result<(), String> {
+        let bt_rt = app.state::<BtRuntimeState>();
+        let rt = app.state::<RuntimeState>();
+        bt_rt.loop_running.store(false, Ordering::Release);
+        if let Some(drv) = rt.driver.lock().map_err(|e| e.to_string())?.as_ref() {
+            bt_rt.controller.release_directional_keys(&**drv);
+        }
+        Ok(())
+    }
+
     fn handle_tray_restore(app_handle: &AppHandle) {
         let rt = app_handle.state::<RuntimeState>();
         let state_now = rt.fsm.lock().unwrap().state();
@@ -704,8 +975,34 @@ pub mod app {
 
         tauri::Builder::default()
             .manage(runtime)
+            .manage(BtRuntimeState::default())
             .setup(|app| {
                 ensure_trigger_listener(app.handle().clone());
+                #[cfg(windows)]
+                {
+                    let bt_rt = app.state::<BtRuntimeState>();
+                    if !bt_rt.raw_listener_started.swap(true, Ordering::AcqRel) {
+                        let app_cb = app.handle().clone();
+                        let ctrl = bt_rt.controller.clone();
+                        crate::bt_runtime::spawn_raw_input_capslock_thread(ctrl, move |on| {
+                            let rt = app_cb.state::<RuntimeState>();
+                            let bt_rt = app_cb.state::<BtRuntimeState>();
+                            if let Some(drv) = rt.driver.lock().ok().and_then(|d| d.clone()) {
+                                let guard = rt.guard.lock().expect("guard lock poisoned");
+                                let mut fsm = rt.fsm.lock().expect("fsm lock poisoned");
+                                let fg_probe = Win32ForegroundProbe;
+                                let _ = bt_rt.controller.apply_capslock_state(
+                                    &mut fsm,
+                                    &guard,
+                                    &*drv,
+                                    &fg_probe,
+                                    on,
+                                );
+                            }
+                            emit_snapshot(&app_cb, &rt);
+                        });
+                    }
+                }
 
                 let show_item =
                     MenuItemBuilder::with_id("show", "Show Window (Disarm)").build(app)?;
@@ -792,6 +1089,11 @@ pub mod app {
                 unlock_reset,
                 list_recipes,
                 run_recipe,
+                get_bt_config,
+                set_bt_config,
+                subscribe_telemetry,
+                start_bt_loop,
+                stop_bt_loop,
             ])
             .run(tauri::generate_context!())
             .expect("error while running adaptive-runner-v4");

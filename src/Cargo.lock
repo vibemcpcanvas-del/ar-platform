@@ -7,6 +7,8 @@ name = "adaptive-runner-v4"
 version = "4.4.0"
 dependencies = [
  "ar-posix",
+ "ar-run",
+ "maple-hunter",
  "proptest",
  "serde",
  "serde_json",

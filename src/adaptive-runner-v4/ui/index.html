@@ -13,6 +13,9 @@
       <span id="state-pill" class="pill">S0DriverConnecting</span>
     </div>
     <div class="badges">
+      <span id="bt-fsm-badge" class="badge badge-muted">S1</span>
+      <span id="capslock-led" class="badge badge-muted">CAPS OFF</span>
+      <span id="uipi-badge" class="badge badge-muted hidden">UIPI ALARM</span>
       <span id="kernel-badge" class="badge badge-warn">KERNEL DISCONNECTED</span>
       <span id="armed-badge" class="badge badge-muted">DISARMED</span>
     </div>
@@ -114,6 +117,34 @@ key ENTER"
       <p id="error-text" class="hint">No active error.</p>
       <button id="btn-unlock" type="button" class="danger">Unlock & Reset to S1 (S9 → S1)</button>
       <p class="hint">Hardware emergency abort (<code>ESC</code>) and focus-loss locks clear volatile secrets automatically and require explicit operator unlock.</p>
+    </section>
+
+    <section class="card" id="panel-bt-resident" style="grid-column: 1 / -1;">
+      <h2>5. Resident BT Engine &amp; Dual-Truth Telemetry (<code>ar-run</code> + <code>MapleHunterSensorPack</code>)</h2>
+      <div class="inline-fields">
+        <div class="field">
+          <label for="bt-profile-input">BT Profile Path</label>
+          <input id="bt-profile-input" type="text" placeholder="D:\ar-platform\targets\maple-hunter\profiles\maple-hunter.live.profile.json" />
+        </div>
+        <div class="field">
+          <label for="bt-tree-input">BT Tree Path</label>
+          <input id="bt-tree-input" type="text" placeholder="D:\ar-platform\targets\maple-hunter\trees\maple-hunter.live.bt.json" />
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-bt-save" type="button">Save BT Config</button>
+        <button id="btn-bt-start" type="button" class="primary">Start Resident BT (S8)</button>
+        <button id="btn-bt-stop" type="button" class="secondary">Stop BT (Release Keys)</button>
+      </div>
+      <div class="telemetry-grid">
+        <div><span class="t-label">Active Node:</span> <code id="tel-node">-</code></div>
+        <div><span class="t-label">Cycle:</span> <code id="tel-cycle">0</code></div>
+        <div><span class="t-label">95s Sweep Timer:</span> <code id="tel-sweep">0 ms</code></div>
+        <div><span class="t-label">60s Fountain / Burst:</span> <code id="tel-timers">false / false</code></div>
+        <div><span class="t-label">Minimap (x, y):</span> <code id="tel-xy">500, 500</code></div>
+        <div><span class="t-label">Rune / Modal:</span> <code id="tel-guards">false / false</code></div>
+      </div>
+      <ol id="tel-drift-log" class="steps"></ol>
     </section>
   </main>
 

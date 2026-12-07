@@ -6,7 +6,7 @@ pub use crate::ports::{
 };
 use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
 use ar_lint::lint_sequence_json;
-use ar_posix::PosixOp;
+use ar_posix::{ActionSequenceV1, PosixOp};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -713,6 +713,246 @@ pub fn run_bt_session_with_ports(
             max_preemption_ticks,
         },
         audit_log,
+    })
+}
+
+#[derive(Default)]
+struct InProcessSelectActuator {
+    last_sequence: Option<ActionSequenceV1>,
+}
+
+impl ActuatorPort for InProcessSelectActuator {
+    fn arm_and_execute(&mut self, sequence: &ActionSequenceV1) -> Result<String, String> {
+        self.last_sequence = Some(sequence.clone());
+        Ok("SELECTED".to_string())
+    }
+}
+
+pub struct BtCycleState {
+    pub cycle: usize,
+    pub profile: SensorProfileSimple,
+    pub tree: RecipeBtV1,
+    pub sequence_dir: std::path::PathBuf,
+    pub bb: Blackboard,
+    pub modal_streak: u32,
+    pub p1_streak: u32,
+    pub stuck_streak: u32,
+    pub p2_retries: u32,
+    pub direction_left: bool,
+    pub left_bound: i32,
+    pub right_bound: i32,
+    pub coord_tolerance: i32,
+    pub cooldown_last_cycle: HashMap<String, usize>,
+    pub loop_interval_ms: u64,
+}
+
+impl BtCycleState {
+    pub fn load(
+        platform_root: &Path,
+        profile_path: &Path,
+        tree_path: &Path,
+    ) -> Result<Self, String> {
+        let profile_raw = fs::read_to_string(profile_path)
+            .map_err(|e| format!("failed to read profile `{}`: {e}", profile_path.display()))?;
+        let profile: SensorProfileSimple =
+            serde_json::from_str(profile_raw.trim_start_matches('\u{FEFF}'))
+                .map_err(|e| format!("invalid profile JSON: {e}"))?;
+        if profile.schema_version != "ar-sensor-profile.v1" {
+            return Err(format!("invalid profile schema_version `{}`", profile.schema_version));
+        }
+
+        let tree_raw = fs::read_to_string(tree_path)
+            .map_err(|e| format!("failed to read tree `{}`: {e}", tree_path.display()))?;
+        let tree: RecipeBtV1 = serde_json::from_str(&tree_raw)
+            .map_err(|e| format!("invalid BT JSON: {e}"))?;
+        if tree.schema_version != "ar-recipe-bt.v1" {
+            return Err(format!("invalid tree schema_version `{}`", tree.schema_version));
+        }
+
+        let loop_interval_ms = profile
+            .thresholds
+            .get("loop_interval_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(2000);
+
+        Ok(Self {
+            cycle: 0,
+            profile,
+            sequence_dir: platform_root.join(&tree.sequence_dir),
+            tree,
+            bb: Blackboard::default(),
+            modal_streak: 0,
+            p1_streak: 0,
+            stuck_streak: 0,
+            p2_retries: 0,
+            direction_left: false,
+            left_bound: 200,
+            right_bound: 800,
+            coord_tolerance: 25,
+            cooldown_last_cycle: HashMap::new(),
+            loop_interval_ms,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BtCycleOutcome {
+    pub cycle: usize,
+    pub active_block: Option<String>,
+    pub selected_sequence: Option<ActionSequenceV1>,
+    pub halted_tier: Option<String>,
+    pub abort_reason: Option<String>,
+    pub player_x: i32,
+    pub player_y: i32,
+    pub rune_detected: bool,
+    pub modal_detected: bool,
+    pub summon_a_expired: bool,
+    pub summon_b_expired: bool,
+    pub loot_elapsed_ms: u64,
+    pub fountain_due: bool,
+    pub burst_due: bool,
+    pub non_move_streak: u32,
+    pub micro_step_required: bool,
+}
+
+/// Evaluates a single Behavior Tree tick in-process and returns the selected `ActionSequenceV1`
+/// without spawning external `ar-sh.exe` subprocesses.
+pub fn step_bt_cycle(
+    state: &mut BtCycleState,
+    hwnd: u64,
+    capture: &mut dyn ScreenCapturePort,
+    sensor_pack: &mut dyn DomainSensorPack,
+    base_seed: u64,
+) -> Result<BtCycleOutcome, String> {
+    let frame = capture.capture_client_frame(hwnd)?;
+    sensor_pack.sense(&frame, &state.profile, &mut state.bb)?;
+    let ev = state.bb.event.clone();
+
+    state.cycle = state.cycle.saturating_add(1);
+    state.bb.elapsed_ms = state.bb.elapsed_ms.saturating_add(state.loop_interval_ms);
+    state.bb.loot_elapsed_ms = state
+        .bb
+        .loot_elapsed_ms
+        .saturating_add(state.loop_interval_ms);
+    state.bb.non_move_streak = state.bb.non_move_streak.saturating_add(1);
+    state.bb.micro_step_required = state.bb.non_move_streak >= 30;
+
+    if ev.modal_detected {
+        state.modal_streak += 1;
+    } else {
+        state.modal_streak = 0;
+    }
+    if ev.rune_detected || ev.threat_detected {
+        state.p1_streak += 1;
+    } else {
+        state.p1_streak = 0;
+    }
+    if ev.coord_unchanged {
+        state.stuck_streak += 1;
+    } else {
+        state.stuck_streak = 0;
+        state.p2_retries = 0;
+    }
+
+    if ev.minimap_x >= state.right_bound {
+        state.direction_left = true;
+    } else if ev.minimap_x <= state.left_bound {
+        state.direction_left = false;
+    }
+
+    let mut halted_tier = None;
+    let mut abort_reason = None;
+    let mut active_block = None;
+    let mut selected_sequence = None;
+
+    if ev.esc_abort {
+        halted_tier = Some("P0".to_string());
+        abort_reason = Some("esc_abort".to_string());
+    } else if state.stuck_streak >= 3 && state.p2_retries >= 2 {
+        halted_tier = Some("P2".to_string());
+        abort_reason = Some("p2_stuck_retries_exhausted".to_string());
+    } else {
+        let mut selector = InProcessSelectActuator::default();
+        let mut ctx = BtEvalContext {
+            cycle: state.cycle,
+            event: ev,
+            modal_streak: state.modal_streak,
+            p1_streak: state.p1_streak,
+            stuck_streak: state.stuck_streak,
+            p2_retries: state.p2_retries,
+            direction_left: state.direction_left,
+            left_bound: state.left_bound,
+            right_bound: state.right_bound,
+            coord_tolerance: state.coord_tolerance,
+            cooldown_last_cycle: std::mem::take(&mut state.cooldown_last_cycle),
+            executed_blocks: Vec::new(),
+            min_dwell_observed: u32::MAX,
+            actuator: &mut selector,
+            base_seed,
+            sequence_dir: state.sequence_dir.clone(),
+            failed_guard: None,
+            node_activations: BTreeMap::new(),
+            loot_sweep_due: state.bb.loot_elapsed_ms >= 95_000,
+            micro_step_required: state.bb.micro_step_required,
+            active_directional_keys: Vec::new(),
+        };
+
+        let status = tick_bt_node(&state.tree.root, &mut ctx)?;
+        state.cooldown_last_cycle = ctx.cooldown_last_cycle;
+
+        if status == BtStatus::Failure {
+            match ctx.failed_guard {
+                Some(ConditionCheck::IsForeground) => {
+                    halted_tier = Some("P0".to_string());
+                    abort_reason = Some("focus_lost".to_string());
+                }
+                Some(ConditionCheck::ResolutionIntact | ConditionCheck::DpiIntact) => {
+                    halted_tier = Some("P0".to_string());
+                    abort_reason = Some("resolution_or_dpi_changed".to_string());
+                }
+                Some(ConditionCheck::NoModal2ticks) => {
+                    halted_tier = Some("P0".to_string());
+                    abort_reason = Some("central_modal_confirmed".to_string());
+                }
+                Some(ConditionCheck::NoRune3ticks) => {
+                    halted_tier = Some("P1".to_string());
+                    abort_reason = Some("rune_or_threat_3ticks".to_string());
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(block) = ctx.executed_blocks.last().cloned() {
+            if block == "lara_sweep_loot.json" {
+                state.bb.loot_elapsed_ms = 0;
+            } else if block == "lara_micro_step.json" {
+                state.bb.non_move_streak = 0;
+                state.bb.micro_step_required = false;
+            } else if block == "nav_unstuck_jump.json" {
+                state.p2_retries += 1;
+            }
+            active_block = Some(block);
+            selected_sequence = selector.last_sequence;
+        }
+    }
+
+    Ok(BtCycleOutcome {
+        cycle: state.cycle,
+        active_block,
+        selected_sequence,
+        halted_tier,
+        abort_reason,
+        player_x: state.bb.player_x,
+        player_y: state.bb.player_y,
+        rune_detected: state.bb.event.rune_detected,
+        modal_detected: state.bb.event.modal_detected,
+        summon_a_expired: state.bb.summon_a_expired,
+        summon_b_expired: state.bb.summon_b_expired,
+        loot_elapsed_ms: state.bb.loot_elapsed_ms,
+        fountain_due: state.bb.fountain_due,
+        burst_due: state.bb.burst_due,
+        non_move_streak: state.bb.non_move_streak,
+        micro_step_required: state.bb.micro_step_required,
     })
 }
 
