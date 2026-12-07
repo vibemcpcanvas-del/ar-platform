@@ -1,0 +1,29 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-sweep-loot",
+  "name": "Lara 95s Loot Sweep + Wave Dash + Erupt Refresh",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 75 },
+    { "op": "wait_ms", "ms": 400 },
+    { "op": "key_down", "make_code": 31 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 31 },
+    { "op": "wait_ms", "ms": 300 },
+    { "op": "key_up", "make_code": 75 },
+    { "op": "wait_ms", "ms": 150 },
+    { "op": "key_down", "make_code": 33 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 33 },
+    { "op": "wait_ms", "ms": 450 },
+    { "op": "key_down", "make_code": 32 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 32 },
+    { "op": "wait_ms", "ms": 550 },
+    { "op": "key_down", "make_code": 77 },
+    { "op": "wait_ms", "ms": 750 },
+    { "op": "key_up", "make_code": 77 },
+    { "op": "wait_ms", "ms": 470 }
+  ]
+}

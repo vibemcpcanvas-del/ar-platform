@@ -18,6 +18,7 @@ Source of truth for observed implementation progress and verification evidence. 
 | Phase 07A — First Production Target (`maple-hunter`) `DomainSensorPack` & Bundle | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 0 failed / 0 warnings (`maple-hunter`: 3, `ar-run`: 9); `cargo build --release --workspace` 0 warnings; `ar-run` sha256=`4f39646e0a5c2cae003a73184e28bdd104005cfeb7790bc7c9c7ba262750dc1e`; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/eval-recipe.ps1 -Name local-test-loop --json` execution_status=PASS / goal_status=PASS; `SDK/eval-recipe.ps1 -Name maple-hunter --json` execution_status=PASS / goal_status=PASS (hit_rate=1, false_positive=0, 4/4 sequences lint PASS); `verify_workspace.py --strict --json` ok=true (0 errors, 0 warnings); `git diff --check` exit 0 | None |
 | Phase 07B — Trajectory-Driven Autonomous `Optimize-Loop` & Held-Out Rollback | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 0 failed / 0 warnings (`ar-run`: 10 incl. `trajectory_summary` gap-reduction test); `cargo build --release --workspace` 0 warnings; `ar-run` sha256=`6ab06b0a4151433c3749996a028196398e57bac6fbfcff67fd718e6842b4238a`; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/eval-recipe.ps1 -Name local-test-loop --json` PASS (`fitness_score: 81`); `SDK/eval-recipe.ps1 -Name maple-hunter --json` Optimize-Loop Round 0 (`fitness_score: 81`, `resource_gap_ticks: 3`) -> Round 1 (`fitness_score: 99`, `resource_gap_ticks: 0`, `goal_status: PASS`); `verify_workspace.py --strict --json` ok=true (0 errors); `git diff --check` exit 0 | None |
 | Phase 08 — `Record-and-Compile` (`ar-record`) Demonstration Trajectory Compiler | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 0 failed / 0 warnings (`ar-record`: 2); `cargo build --release --workspace` 0 warnings; `ar-record` sha256=`a2ecd3788a2ad0e521ac17b56e5db6bd35ca0075532a0815d9a0a29de0b2f8f2`; `SDK/catalog.ps1 --json` all_ok=true (**9/9 PASS**); 8s `demo_recording.json` -> 3 blocks (`min_dwell_ms: 56`, `dwell_clamped_count: 3`, `ar-lint` 3/3 PASS); `SDK/eval-recipe.ps1 -Name maple-hunter --json` PASS (`fitness_score: 99`); `verify_workspace.py --strict --json` ok=true (0 errors); `git diff --check` exit 0 | None |
+| Phase 09 — Lara 4-Build Hunting Architecture & `maple-hunter.live` Upgrade | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 0 failed / 0 warnings (`ar-run`: 11, `ar-record`: 3, `maple-hunter`: 4); `cargo build --release --workspace` 0 warnings; `ar-run` sha256=`9b5eb3d9e6527f25d8a847b720f2265375c91b0cf2df52040d7b1d932c35ca8b`, `ar-record` sha256=`87680165ede8b38d257442cf289758d0b614fbe73a4e4e8c154e0a5191f5142b`; `SDK/catalog.ps1 --json` all_ok=true (9/9 PASS); 7/7 `lara_*.json` `ar-lint` PASS; `ar-run bt --dry-run --max-cycles 35` (`lara_micro_step`@30, `lara_sweep_loot`@32, `min_dwell_ms: 35`); `SDK/eval-recipe.ps1 -Name maple-hunter --json` PASS (11/11 lint, `fitness_score: 99`); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 
 ## Activity Log
 
@@ -102,6 +103,18 @@ Source of truth for observed implementation progress and verification evidence. 
   - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
   - `git diff --check` -> exit 0
 
+- **2026-12-07 (Phase 09):** Added `LaraBuildMode` (`ShuttleRiver`, `PortalCycle`, `AnchorFarm`, `SweepLoot`) + state-local timers/guards (`loot_elapsed_ms`, `non_move_streak`, `micro_step_required`, `river_mount_cooldown_until_ms`, `wind_river_guard_until_ms`, `portal_jump_detected`) in `src/ar-run/src/{hsm,ports,bt}.rs`; added single-tick `release_directional_keys` (`KeyUp` 75/77/72/80) on `halt()`; upgraded `MapleHunterSensorPack` with `(player_x, player_y)` center tracking, `d_t` portal jump detection, `95s` loot sweep, `30`-tick non-move counter, and `18s`/`20s`/`60s` skill timers; extended `ar-record` with optional `minimap_xy` build metadata extraction (`contracts/ar-record.v1.schema.json`); created 7 `lara_*.json` atomic blocks and `maple-hunter.live.{profile,bt}.json`.
+- **2026-12-07 (Phase 09 Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> exit 0, 0 failed, 0 warnings (`ar-run`: 11, `ar-record`: 3, `maple-hunter`: 4)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `src\ar-run\deploy.ps1` -> `bin/ar-run.exe` (`sha256=9b5eb3d9e6527f25d8a847b720f2265375c91b0cf2df52040d7b1d932c35ca8b`); `src\ar-record\deploy.ps1` -> `bin/ar-record.exe` (`sha256=87680165ede8b38d257442cf289758d0b614fbe73a4e4e8c154e0a5191f5142b`)
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (9/9 `PASS`)
+  - `bin/ar-lint.exe --file` on `targets/maple-hunter/sequences/lara_*.json` -> `7/7 PASS`
+  - `bin/ar-run.exe bt --profile targets/maple-hunter/profiles/maple-hunter.live.profile.json --tree targets/maple-hunter/trees/maple-hunter.live.bt.json --dry-run --max-cycles 35` -> `ok: true`, `state: "COMPLETED"`, `cycles_executed: 35`, `min_dwell_ms: 35`, `lara_erda_fountain_60s`@20, `lara_burst_60s`@21, `lara_micro_step`@30, `lara_sweep_loot`@32
+  - `SDK/eval-recipe.ps1 -Name "maple-hunter" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`, `schema_lint: 11/11`, `fitness_score: 99`
+  - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
+  - `git diff --check` -> exit 0
+
 - **2026-12-07 (Phase 07B):** Extended `src/ar-run/src/bt.rs` `BtRunReport` with `trajectory_summary` (`node_activations`, `preemptions`, `resource_gap_ticks`, `idle_patrol_ticks`, `max_preemption_ticks`) + `SensorEvent` `summon_a_expired`/`summon_b_expired` propagation and unit test `trajectory_summary_measures_resource_gap_and_improves_after_cooldown_tuning`; extended `SDK/eval-recipe.ps1` with `fitness_score` (`0.0..=100.0`) and `bottleneck_hint` while preserving strict `goal_status` gates (`contracts/checksums.sha256` updated); mirrored `Optimize-Loop` + immediate held-out rollback into `.agents/skills/recipe-author/SKILL.md` and `plugins/repo-harness-guard/skills/recipe-author/SKILL.md`.
 - **2026-12-07 (Phase 07B Verification):**
   - `RUSTFLAGS="-D warnings" cargo test --workspace` -> exit 0, 0 failed, 0 warnings (`ar-run`: 10, `maple-hunter`: 3)
@@ -113,6 +126,18 @@ Source of truth for observed implementation progress and verification evidence. 
   - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
   - `git diff --check` -> exit 0
 
+- **2026-12-07 (Phase 09):** Added `LaraBuildMode` (`ShuttleRiver`, `PortalCycle`, `AnchorFarm`, `SweepLoot`) + state-local timers/guards (`loot_elapsed_ms`, `non_move_streak`, `micro_step_required`, `river_mount_cooldown_until_ms`, `wind_river_guard_until_ms`, `portal_jump_detected`) in `src/ar-run/src/{hsm,ports,bt}.rs`; added single-tick `release_directional_keys` (`KeyUp` 75/77/72/80) on `halt()`; upgraded `MapleHunterSensorPack` with `(player_x, player_y)` center tracking, `d_t` portal jump detection, `95s` loot sweep, `30`-tick non-move counter, and `18s`/`20s`/`60s` skill timers; extended `ar-record` with optional `minimap_xy` build metadata extraction (`contracts/ar-record.v1.schema.json`); created 7 `lara_*.json` atomic blocks and `maple-hunter.live.{profile,bt}.json`.
+- **2026-12-07 (Phase 09 Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> exit 0, 0 failed, 0 warnings (`ar-run`: 11, `ar-record`: 3, `maple-hunter`: 4)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `src\ar-run\deploy.ps1` -> `bin/ar-run.exe` (`sha256=9b5eb3d9e6527f25d8a847b720f2265375c91b0cf2df52040d7b1d932c35ca8b`); `src\ar-record\deploy.ps1` -> `bin/ar-record.exe` (`sha256=87680165ede8b38d257442cf289758d0b614fbe73a4e4e8c154e0a5191f5142b`)
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (9/9 `PASS`)
+  - `bin/ar-lint.exe --file` on `targets/maple-hunter/sequences/lara_*.json` -> `7/7 PASS`
+  - `bin/ar-run.exe bt --profile targets/maple-hunter/profiles/maple-hunter.live.profile.json --tree targets/maple-hunter/trees/maple-hunter.live.bt.json --dry-run --max-cycles 35` -> `ok: true`, `state: "COMPLETED"`, `cycles_executed: 35`, `min_dwell_ms: 35`, `lara_erda_fountain_60s`@20, `lara_burst_60s`@21, `lara_micro_step`@30, `lara_sweep_loot`@32
+  - `SDK/eval-recipe.ps1 -Name "maple-hunter" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`, `schema_lint: 11/11`, `fitness_score: 99`
+  - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
+  - `git diff --check` -> exit 0
+
 - **2026-12-07 (Phase 08):** Implemented `src/ar-record` (`core.rs`, `lib.rs`, `main.rs`, `deploy.ps1`) linking `ar-posix`, `ar-humanizer`, and `ar-lint` (zero HTTP/VLM); registered `contracts/ar-record.v1.schema.json`, `manifests/ar-record.toml`, `SDK/sync-origin.ps1` (9 binaries), and `targets/maple-hunter/fixtures/demo_recording.json` (8s synthetic recording).
 - **2026-12-07 (Phase 08 Verification):**
   - `RUSTFLAGS="-D warnings" cargo test --workspace` -> exit 0, 0 failed, 0 warnings (`ar-record`: 2)
@@ -121,5 +146,17 @@ Source of truth for observed implementation progress and verification evidence. 
   - `SDK/catalog.ps1 --json` -> `all_ok: true` (**9/9 PASS**)
   - `bin/ar-record.exe --contract` -> exit 0; `bin/ar-record.exe compile` on `demo_recording.json` -> `blocks_written: 3`, `dwell_clamped_count: 3`, `min_dwell_ms: 56`, `block_durations_ms: [4119, 3997, 2156]`, `bin/ar-lint.exe` 3/3 PASS
   - `SDK/eval-recipe.ps1 -Name "maple-hunter" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`, `fitness_score: 99`
+  - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
+  - `git diff --check` -> exit 0
+
+- **2026-12-07 (Phase 09):** Added `LaraBuildMode` (`ShuttleRiver`, `PortalCycle`, `AnchorFarm`, `SweepLoot`) + state-local timers/guards (`loot_elapsed_ms`, `non_move_streak`, `micro_step_required`, `river_mount_cooldown_until_ms`, `wind_river_guard_until_ms`, `portal_jump_detected`) in `src/ar-run/src/{hsm,ports,bt}.rs`; added single-tick `release_directional_keys` (`KeyUp` 75/77/72/80) on `halt()`; upgraded `MapleHunterSensorPack` with `(player_x, player_y)` center tracking, `d_t` portal jump detection, `95s` loot sweep, `30`-tick non-move counter, and `18s`/`20s`/`60s` skill timers; extended `ar-record` with optional `minimap_xy` build metadata extraction (`contracts/ar-record.v1.schema.json`); created 7 `lara_*.json` atomic blocks and `maple-hunter.live.{profile,bt}.json`.
+- **2026-12-07 (Phase 09 Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> exit 0, 0 failed, 0 warnings (`ar-run`: 11, `ar-record`: 3, `maple-hunter`: 4)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `src\ar-run\deploy.ps1` -> `bin/ar-run.exe` (`sha256=9b5eb3d9e6527f25d8a847b720f2265375c91b0cf2df52040d7b1d932c35ca8b`); `src\ar-record\deploy.ps1` -> `bin/ar-record.exe` (`sha256=87680165ede8b38d257442cf289758d0b614fbe73a4e4e8c154e0a5191f5142b`)
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (9/9 `PASS`)
+  - `bin/ar-lint.exe --file` on `targets/maple-hunter/sequences/lara_*.json` -> `7/7 PASS`
+  - `bin/ar-run.exe bt --profile targets/maple-hunter/profiles/maple-hunter.live.profile.json --tree targets/maple-hunter/trees/maple-hunter.live.bt.json --dry-run --max-cycles 35` -> `ok: true`, `state: "COMPLETED"`, `cycles_executed: 35`, `min_dwell_ms: 35`, `lara_erda_fountain_60s`@20, `lara_burst_60s`@21, `lara_micro_step`@30, `lara_sweep_loot`@32
+  - `SDK/eval-recipe.ps1 -Name "maple-hunter" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`, `schema_lint: 11/11`, `fitness_score: 99`
   - `py -3 scripts/verify_workspace.py --strict --json` -> `{"ok": true, "error_count": 0, "warning_count": 0}`
   - `git diff --check` -> exit 0

@@ -1,10 +1,20 @@
 use statig::prelude::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LaraBuildMode {
+    #[default]
+    ShuttleRiver,
+    PortalCycle,
+    AnchorFarm,
+    SweepLoot,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionEvent {
     Calibrate,
     Arm,
     Start,
+    SwitchBuild(LaraBuildMode),
     RuneOrThreat3Ticks,
     #[cfg(test)]
     Resume,
@@ -20,6 +30,13 @@ pub struct SessionMachine {
     pub volatile_secrets_wiped: bool,
     pub hid_queue_cleared: bool,
     pub abort_reason: Option<String>,
+    pub build_mode: LaraBuildMode,
+    pub loot_elapsed_ms: u64,
+    pub non_move_streak: u32,
+    pub micro_step_required: bool,
+    pub river_mount_cooldown_until_ms: u64,
+    pub wind_river_guard_until_ms: u64,
+    pub portal_jump_detected: bool,
 }
 
 impl SessionMachine {
@@ -83,6 +100,10 @@ impl SessionMachine {
     #[state(superstate = "active_session")]
     fn running(&mut self, event: &SessionEvent) -> Outcome<State> {
         match event {
+            SessionEvent::SwitchBuild(mode) => {
+                self.build_mode = *mode;
+                Handled
+            }
             SessionEvent::RuneOrThreat3Ticks => Transition(State::paused_hitl()),
             _ => Super,
         }

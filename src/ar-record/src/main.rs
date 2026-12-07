@@ -1,6 +1,6 @@
 const SCHEMA_VERSION_V1: &str = "ar-posix.v1";
 use ar_record::core::{
-    compile_recording, CompileConfig, DEFAULT_MAX_BLOCK_MS, DEFAULT_MIN_BLOCK_MS,
+    compile_recording, BuildMetadata, CompileConfig, DEFAULT_MAX_BLOCK_MS, DEFAULT_MIN_BLOCK_MS,
     DEFAULT_MIN_DWELL_MS,
 };
 use serde::Serialize;
@@ -45,6 +45,8 @@ struct RecordCompileOutput {
     block_durations_ms: Vec<u32>,
     tree_file: String,
     block_files: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    build_metadata: Option<BuildMetadata>,
 }
 
 fn fail_and_exit(msg: impl Into<String>) -> ! {
@@ -213,6 +215,7 @@ fn write_outputs(
         block_durations_ms,
         tree_file: tree_path.to_string_lossy().replace('\\', "/"),
         block_files,
+        build_metadata: compiled.build_metadata.clone(),
     };
     println!("{}", serde_json::to_string(&out).unwrap());
     Ok(())

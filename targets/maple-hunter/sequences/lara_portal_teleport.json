@@ -1,0 +1,25 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-portal-teleport",
+  "name": "Lara Hidden Portal Teleport + Essence + Erupt + Swell",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 72 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 550 },
+    { "op": "key_down", "make_code": 30 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 30 },
+    { "op": "wait_ms", "ms": 500 },
+    { "op": "key_down", "make_code": 32 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 32 },
+    { "op": "wait_ms", "ms": 500 },
+    { "op": "key_down", "make_code": 17 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 17 },
+    { "op": "wait_ms", "ms": 430 }
+  ]
+}

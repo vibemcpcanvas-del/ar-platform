@@ -16,6 +16,9 @@ pub struct MapleHunterConfig {
     pub rune_rgb: (u8, u8, u8),
     pub modal_rgb: (u8, u8, u8),
     pub color_tolerance: u8,
+    pub portal_jump_threshold: i32,
+    pub move_epsilon: i32,
+    pub tick_interval_ms: u64,
 }
 
 impl Default for MapleHunterConfig {
@@ -58,6 +61,9 @@ impl Default for MapleHunterConfig {
             rune_rgb: (180, 70, 220),
             modal_rgb: (200, 40, 40),
             color_tolerance: 20,
+            portal_jump_threshold: 150,
+            move_epsilon: 5,
+            tick_interval_ms: 2000,
         }
     }
 }
@@ -66,6 +72,10 @@ pub struct MapleHunterSensorPack {
     cfg: MapleHunterConfig,
     rune_streak: u32,
     modal_streak: u32,
+    prev_xy: Option<(i32, i32)>,
+    elapsed_ms: u64,
+    loot_elapsed_ms: u64,
+    non_move_streak: u32,
 }
 
 impl MapleHunterSensorPack {
@@ -74,6 +84,10 @@ impl MapleHunterSensorPack {
             cfg,
             rune_streak: 0,
             modal_streak: 0,
+            prev_xy: None,
+            elapsed_ms: 0,
+            loot_elapsed_ms: 0,
+            non_move_streak: 0,
         }
     }
 
@@ -119,10 +133,11 @@ impl MapleHunterSensorPack {
         Ok(false)
     }
 
-    fn detect_minimap_x(&self, frame: &CapturedFrame) -> Result<Option<i32>, String> {
+    fn detect_minimap_xy(&self, frame: &CapturedFrame) -> Result<Option<(i32, i32)>, String> {
         let (x0, y0, x1, y1) =
             Self::roi_pixel_bounds(self.cfg.minimap_roi, frame.width, frame.height)?;
         let mut sum_x: u64 = 0;
+        let mut sum_y: u64 = 0;
         let mut count: u64 = 0;
         for y in y0..y1 {
             for x in x0..x1 {
@@ -130,6 +145,7 @@ impl MapleHunterSensorPack {
                 let (b, g, r) = (frame.bgra[idx], frame.bgra[idx + 1], frame.bgra[idx + 2]);
                 if Self::rgb_matches(r, g, b, self.cfg.marker_rgb, self.cfg.color_tolerance) {
                     sum_x += u64::from(x - x0);
+                    sum_y += u64::from(y - y0);
                     count += 1;
                 }
             }
@@ -137,10 +153,13 @@ impl MapleHunterSensorPack {
         if count == 0 {
             return Ok(None);
         }
-        let span = u64::from((x1 - x0).max(1));
+        let span_x = u64::from((x1 - x0).max(1));
+        let span_y = u64::from((y1 - y0).max(1));
         let avg_local_x = sum_x / count;
-        let norm_x = ((avg_local_x * 1000) / span).min(1000) as i32;
-        Ok(Some(norm_x))
+        let avg_local_y = sum_y / count;
+        let norm_x = ((avg_local_x * 1000) / span_x).min(1000) as i32;
+        let norm_y = ((avg_local_y * 1000) / span_y).min(1000) as i32;
+        Ok(Some((norm_x, norm_y)))
     }
 }
 
@@ -168,10 +187,47 @@ impl DomainSensorPack for MapleHunterSensorPack {
                 u64::from(frame.width) != ew || u64::from(frame.height) != eh;
         }
 
-        if let Some(mx) = self.detect_minimap_x(frame)? {
+        let interval = profile
+            .thresholds
+            .get("loop_interval_ms")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(self.cfg.tick_interval_ms);
+        self.elapsed_ms = self.elapsed_ms.saturating_add(interval);
+        self.loot_elapsed_ms = self.loot_elapsed_ms.saturating_add(interval);
+        bb.elapsed_ms = self.elapsed_ms;
+        bb.loot_elapsed_ms = self.loot_elapsed_ms;
+        bb.erupt_due = self.elapsed_ms >= 18_000 && (self.elapsed_ms % 18_000) < interval;
+        bb.swell_due = self.elapsed_ms >= 20_000 && (self.elapsed_ms % 20_000) < interval;
+        bb.fountain_due = self.elapsed_ms >= 60_000 && (self.elapsed_ms % 60_000) < interval;
+        bb.burst_due = self.elapsed_ms >= 60_000 && (self.elapsed_ms % 60_000) < interval;
+
+        if let Some((mx, my)) = self.detect_minimap_xy(frame)? {
             bb.event.minimap_x = mx;
+            bb.player_x = mx;
+            bb.player_y = my;
             bb.at_left_edge = mx <= self.cfg.left_bound;
             bb.at_right_edge = mx >= self.cfg.right_bound;
+
+            if let Some((px, py)) = self.prev_xy {
+                let dx = i64::from(mx - px);
+                let dy = i64::from(my - py);
+                let dist_sq = dx * dx + dy * dy;
+                let thresh = i64::from(self.cfg.portal_jump_threshold);
+                let eps = i64::from(self.cfg.move_epsilon);
+                bb.portal_jump_detected = dist_sq >= thresh * thresh;
+                if dist_sq <= eps * eps {
+                    self.non_move_streak = self.non_move_streak.saturating_add(1);
+                } else {
+                    self.non_move_streak = 0;
+                }
+            } else {
+                bb.portal_jump_detected = false;
+            }
+            self.prev_xy = Some((mx, my));
+            bb.non_move_streak = self.non_move_streak;
+            bb.micro_step_required = self.non_move_streak >= 30;
+        } else {
+            bb.portal_jump_detected = false;
         }
 
         let summon_a_active =
@@ -307,5 +363,30 @@ mod tests {
         pack.sense(&clean, &profile, &mut bb).unwrap();
         assert_eq!(bb.modal_ticks, 0);
         assert!(!bb.rune_ready);
+    }
+
+    #[test]
+    fn tracks_minimap_xy_portal_jump_non_move_and_periodic_timers() {
+        let mut pack = MapleHunterSensorPack::new(MapleHunterConfig::default());
+        let profile = synthetic_profile();
+        let mut bb = Blackboard::default();
+
+        // Stationary marker at (5, 5) for 31 ticks -> non_move_streak == 30, micro_step_required == true
+        let mut stationary = blank_frame(200, 100);
+        paint_pixel(&mut stationary, 5, 5, (255, 220, 0));
+        for _ in 0..31 {
+            pack.sense(&stationary, &profile, &mut bb).unwrap();
+        }
+        assert_eq!(bb.non_move_streak, 30);
+        assert!(bb.micro_step_required);
+        assert!(bb.elapsed_ms >= 60_000);
+
+        // Large displacement -> portal_jump_detected == true, non_move_streak resets to 0
+        let mut jumped = blank_frame(200, 100);
+        paint_pixel(&mut jumped, 40, 16, (255, 220, 0));
+        pack.sense(&jumped, &profile, &mut bb).unwrap();
+        assert!(bb.portal_jump_detected);
+        assert_eq!(bb.non_move_streak, 0);
+        assert!(!bb.micro_step_required);
     }
 }

@@ -1,4 +1,5 @@
 use crate::bt::{SensorEvent, SensorProfileSimple};
+use crate::hsm::LaraBuildMode;
 use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel};
 use ar_probe::core::{compute_bgra_digest, format_hwnd, PixelRect, ProbeBackend};
 use std::collections::{HashMap, VecDeque};
@@ -22,6 +23,20 @@ pub struct Blackboard {
     pub summon_b_expired: bool,
     pub rune_ready: bool,
     pub modal_ticks: u32,
+    pub build_mode: LaraBuildMode,
+    pub elapsed_ms: u64,
+    pub loot_elapsed_ms: u64,
+    pub non_move_streak: u32,
+    pub micro_step_required: bool,
+    pub river_mount_cooldown_until_ms: u64,
+    pub wind_river_guard_until_ms: u64,
+    pub portal_jump_detected: bool,
+    pub player_x: i32,
+    pub player_y: i32,
+    pub erupt_due: bool,
+    pub swell_due: bool,
+    pub fountain_due: bool,
+    pub burst_due: bool,
 }
 
 impl Default for Blackboard {
@@ -51,6 +66,20 @@ impl Default for Blackboard {
             summon_b_expired: false,
             rune_ready: false,
             modal_ticks: 0,
+            build_mode: LaraBuildMode::ShuttleRiver,
+            elapsed_ms: 0,
+            loot_elapsed_ms: 0,
+            non_move_streak: 0,
+            micro_step_required: false,
+            river_mount_cooldown_until_ms: 0,
+            wind_river_guard_until_ms: 0,
+            portal_jump_detected: false,
+            player_x: 500,
+            player_y: 500,
+            erupt_due: false,
+            swell_due: false,
+            fountain_due: false,
+            burst_due: false,
         }
     }
 }

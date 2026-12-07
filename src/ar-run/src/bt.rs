@@ -61,6 +61,8 @@ pub enum ConditionCheck {
     CoordWithinTolerance,
     MinimapRightBound,
     MinimapLeftBound,
+    LootSweepDue,
+    MicroStepRequired,
     AlwaysTrue,
 }
 
@@ -180,6 +182,26 @@ pub struct BtEvalContext<'a> {
     pub sequence_dir: std::path::PathBuf,
     pub failed_guard: Option<ConditionCheck>,
     pub node_activations: BTreeMap<String, u32>,
+    pub loot_sweep_due: bool,
+    pub micro_step_required: bool,
+    pub active_directional_keys: Vec<u16>,
+}
+
+pub fn release_directional_keys(actuator: &mut dyn ActuatorPort) -> Result<(), String> {
+    let release_seq = ar_posix::ActionSequenceV1 {
+        schema_version: "ar-posix.v1".to_string(),
+        id: "halt_release_directional_keys".to_string(),
+        name: "Halt Release Directional Keys".to_string(),
+        ops: vec![
+            PosixOp::KeyUp { make_code: 75 }, // Left
+            PosixOp::KeyUp { make_code: 77 }, // Right
+            PosixOp::KeyUp { make_code: 72 }, // Up
+            PosixOp::KeyUp { make_code: 80 }, // Down
+            PosixOp::WaitMs { ms: 35 },
+        ],
+    };
+    let _ = actuator.arm_and_execute(&release_seq)?;
+    Ok(())
 }
 
 impl<'a> BtEvalContext<'a> {
@@ -197,6 +219,8 @@ impl<'a> BtEvalContext<'a> {
             }
             ConditionCheck::MinimapRightBound => self.direction_left,
             ConditionCheck::MinimapLeftBound => !self.direction_left,
+            ConditionCheck::LootSweepDue => self.loot_sweep_due,
+            ConditionCheck::MicroStepRequired => self.micro_step_required,
             ConditionCheck::AlwaysTrue => true,
         }
     }
@@ -229,6 +253,20 @@ impl<'a> BtEvalContext<'a> {
         self.min_dwell_observed = self.min_dwell_observed.min(block_min_dwell);
 
         let _state = self.actuator.arm_and_execute(&lint_out.sequence)?;
+        for op in &lint_out.sequence.ops {
+            match op {
+                PosixOp::KeyDown { make_code }
+                    if matches!(make_code, 72 | 75 | 77 | 80)
+                        && !self.active_directional_keys.contains(make_code) =>
+                {
+                    self.active_directional_keys.push(*make_code);
+                }
+                PosixOp::KeyUp { make_code } => {
+                    self.active_directional_keys.retain(|c| c != make_code);
+                }
+                _ => {}
+            }
+        }
         self.executed_blocks.push(block_file.to_string());
         Ok(block_min_dwell)
     }
@@ -407,7 +445,16 @@ pub fn run_bt_session_with_ports(
         sequence_dir: platform_root.join(&tree.sequence_dir),
         failed_guard: None,
         node_activations: BTreeMap::new(),
+        loot_sweep_due: false,
+        micro_step_required: false,
+        active_directional_keys: Vec::new(),
     };
+
+    let loop_interval_ms = profile
+        .thresholds
+        .get("loop_interval_ms")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(2000);
 
     let mut audit_log = Vec::new();
     let mut directions_used = Vec::new();
@@ -425,10 +472,17 @@ pub fn run_bt_session_with_ports(
         sensor_pack.sense(&frame, &profile, &mut bb)?;
         let ev = bb.event.clone();
 
+        bb.elapsed_ms = bb.elapsed_ms.saturating_add(loop_interval_ms);
+        bb.loot_elapsed_ms = bb.loot_elapsed_ms.saturating_add(loop_interval_ms);
+        bb.non_move_streak = bb.non_move_streak.saturating_add(1);
+        bb.micro_step_required = bb.non_move_streak >= 30;
+
         ctx.cycle = cycle;
         ctx.event = ev.clone();
         ctx.failed_guard = None;
         ctx.executed_blocks.clear();
+        ctx.loot_sweep_due = bb.loot_elapsed_ms >= 95_000;
+        ctx.micro_step_required = bb.micro_step_required;
 
         if ev.modal_detected {
             ctx.modal_streak += 1;
@@ -472,6 +526,7 @@ pub fn run_bt_session_with_ports(
         }
 
         if ev.esc_abort {
+            let _ = release_directional_keys(ctx.actuator);
             fsm.handle(&SessionEvent::EscAbort);
             halted_tier = Some("P0".to_string());
             preemptions += 1;
@@ -490,6 +545,7 @@ pub fn run_bt_session_with_ports(
 
         // Check P2 retry exhaustion before ticking unstuck block a 3rd time
         if ctx.stuck_streak >= 3 && ctx.p2_retries >= 2 {
+            let _ = release_directional_keys(ctx.actuator);
             fsm.handle(&SessionEvent::StuckExhausted);
             halted_tier = Some("P2".to_string());
             preemptions += 1;
@@ -510,6 +566,7 @@ pub fn run_bt_session_with_ports(
         if status == BtStatus::Failure {
             match ctx.failed_guard {
                 Some(ConditionCheck::IsForeground) => {
+                    let _ = release_directional_keys(ctx.actuator);
                     fsm.handle(&SessionEvent::FocusLost);
                     halted_tier = Some("P0".to_string());
                     preemptions += 1;
@@ -526,6 +583,7 @@ pub fn run_bt_session_with_ports(
                     break;
                 }
                 Some(ConditionCheck::ResolutionIntact | ConditionCheck::DpiIntact) => {
+                    let _ = release_directional_keys(ctx.actuator);
                     fsm.handle(&SessionEvent::ResolutionOrDpiChanged);
                     halted_tier = Some("P0".to_string());
                     preemptions += 1;
@@ -542,6 +600,7 @@ pub fn run_bt_session_with_ports(
                     break;
                 }
                 Some(ConditionCheck::NoModal2ticks) => {
+                    let _ = release_directional_keys(ctx.actuator);
                     fsm.handle(&SessionEvent::ModalConfirmed);
                     halted_tier = Some("P0".to_string());
                     preemptions += 1;
@@ -558,6 +617,10 @@ pub fn run_bt_session_with_ports(
                     break;
                 }
                 Some(ConditionCheck::NoRune3ticks) => {
+                    if !ctx.active_directional_keys.is_empty() {
+                        let _ = release_directional_keys(ctx.actuator);
+                        ctx.active_directional_keys.clear();
+                    }
                     if ev.skill_due {
                         preempted_p3 = true;
                     }
@@ -597,6 +660,12 @@ pub fn run_bt_session_with_ports(
         }
 
         if let Some(block) = ctx.executed_blocks.last().cloned() {
+            if block == "lara_sweep_loot.json" {
+                bb.loot_elapsed_ms = 0;
+            } else if block == "lara_micro_step.json" {
+                bb.non_move_streak = 0;
+                bb.micro_step_required = false;
+            }
             if block == "nav_unstuck_jump.json" {
                 ctx.p2_retries += 1;
             } else if block == "nav_move_left.json" && !directions_used.contains(&"left".to_string()) {
@@ -712,6 +781,9 @@ mod tests {
             sequence_dir: std::path::PathBuf::from("."),
             failed_guard: None,
             node_activations: BTreeMap::new(),
+            loot_sweep_due: false,
+            micro_step_required: false,
+            active_directional_keys: Vec::new(),
         };
 
         let res = tick_bt_node(&tree, &mut ctx).unwrap();
@@ -849,5 +921,84 @@ mod tests {
             .copied()
             .unwrap_or(0)
             > 0);
+    }
+
+    #[test]
+    fn halt_releases_active_directional_keys_in_single_tick() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let profile = root.join("contracts/profiles/local-test-loop.profile.json");
+        let tree = root.join("contracts/profiles/local-test-loop.bt.json");
+
+        let events = vec![
+            SensorEvent {
+                is_foreground: true,
+                resolution_changed: false,
+                dpi_changed: false,
+                esc_abort: false,
+                modal_detected: false,
+                rune_detected: false,
+                threat_detected: false,
+                coord_unchanged: false,
+                minimap_x: 500,
+                target_x: None,
+                skill_due: false,
+                quickslot_changed: true,
+                summon_a_expired: false,
+                summon_b_expired: false,
+            },
+            SensorEvent {
+                is_foreground: false, // P0 guard failure triggers halt() in this single tick
+                resolution_changed: false,
+                dpi_changed: false,
+                esc_abort: false,
+                modal_detected: false,
+                rune_detected: false,
+                threat_detected: false,
+                coord_unchanged: false,
+                minimap_x: 500,
+                target_x: None,
+                skill_due: false,
+                quickslot_changed: true,
+                summon_a_expired: false,
+                summon_b_expired: false,
+            },
+        ];
+
+        let mut capture = MockCapturePort::new(vec![]);
+        let mut actuator = DryRunActuator::default();
+        let mut sensor_pack = EventStreamSensorPack::new(events);
+
+        let report = run_bt_session_with_ports(
+            root,
+            &profile,
+            &tree,
+            0x1234,
+            &mut capture,
+            &mut actuator,
+            &mut sensor_pack,
+            5,
+            4000,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(report.state, "S9");
+        assert_eq!(report.cycles_executed, 2);
+        let recorded = actuator.kernel.recorded_sequences();
+        let last_seq = recorded.last().expect("expected halt key release sequence");
+        assert_eq!(last_seq.sequence.id, "halt_release_directional_keys");
+        for code in [75u16, 77, 72, 80] {
+            assert!(
+                last_seq
+                    .sequence
+                    .ops
+                    .contains(&PosixOp::KeyUp { make_code: code }),
+                "missing KeyUp({code}) on halt"
+            );
+        }
     }
 }

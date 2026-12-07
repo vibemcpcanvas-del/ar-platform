@@ -39,3 +39,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 12. **Phase 08 — `Record-and-Compile` (`ar-record`) Demonstration Trajectory Compiler** (`harness/build/phase-08-record-and-compile.md`)
     - Objective: Implement `src/ar-record` (`ar-posix` + `ar-humanizer` + `ar-lint`, zero HTTP/VLM), compile synthetic demo recordings into `>= 35ms` dwell-normalized 2–4s `ActionSequenceV1` blocks + `ar-recipe-bt.v1` `ReactiveSequence` subtree, register schema/manifest/deploy/9-tool `catalog.ps1` & `sync-origin.ps1`, and verify E2E with 8s `maple-hunter` demo recording.
     - Status: `Complete`
+13. **Phase 09 — Lara 4-Build Hunting Architecture & `maple-hunter.live` Upgrade** (`harness/build/phase-09-lara-builds-and-sensor-upgrade.md`)
+    - Objective: Add Lara 4-build HSM modes & state-local timers/guards (`loot_elapsed_ms`, `non_move_streak`, `river_mount_cooldown_until_ms`, `wind_river_guard_until_ms`, `portal_jump_detected`), `halt()` directional key release in `ar-run`, `(player_x, player_y)` + periodic timers in `MapleHunterSensorPack`, optional `minimap_xy` build metadata extraction in `ar-record`, 7 `lara_*.json` atomic blocks, and `maple-hunter.live` profile/tree.
+    - Status: `Complete`

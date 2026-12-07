@@ -1,0 +1,21 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-burst-60s",
+  "name": "Lara 60s Sequence + Big Stretch + Ridge Winding",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 81 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 81 },
+    { "op": "wait_ms", "ms": 750 },
+    { "op": "key_down", "make_code": 19 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 19 },
+    { "op": "wait_ms", "ms": 750 },
+    { "op": "key_down", "make_code": 18 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 18 },
+    { "op": "wait_ms", "ms": 670 }
+  ]
+}

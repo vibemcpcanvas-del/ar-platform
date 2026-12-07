@@ -1,0 +1,26 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-river-shuttle",
+  "name": "Lara River Shuttle + Erupt + Essence + Wakeup",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 22 },
+    { "op": "wait_ms", "ms": 650 },
+    { "op": "key_down", "make_code": 32 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 32 },
+    { "op": "wait_ms", "ms": 700 },
+    { "op": "key_down", "make_code": 30 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 30 },
+    { "op": "wait_ms", "ms": 700 },
+    { "op": "key_down", "make_code": 16 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 16 },
+    { "op": "wait_ms", "ms": 420 },
+    { "op": "key_up", "make_code": 22 },
+    { "op": "wait_ms", "ms": 400 }
+  ]
+}

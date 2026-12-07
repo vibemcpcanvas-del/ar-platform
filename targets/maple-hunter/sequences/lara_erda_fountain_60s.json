@@ -1,0 +1,18 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-erda-fountain-60s",
+  "name": "Lara Erda Fountain + Sol Janus (60s)",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "key_up", "make_code": 80 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 3 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 3 },
+    { "op": "wait_ms", "ms": 950 },
+    { "op": "key_down", "make_code": 2 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 2 },
+    { "op": "wait_ms", "ms": 1010 }
+  ]
+}

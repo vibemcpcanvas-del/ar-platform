@@ -1,0 +1,103 @@
+{
+  "schema_version": "ar-recipe-bt.v1",
+  "tree_id": "maple-hunter-live",
+  "sequence_dir": "targets/maple-hunter/sequences",
+  "root": {
+    "type": "reactive_sequence",
+    "name": "lara_live_safety_and_rotation",
+    "children": [
+      { "type": "condition", "name": "p0_focus_guard", "check": "is_foreground" },
+      { "type": "condition", "name": "p0_resolution_guard", "check": "resolution_intact" },
+      { "type": "condition", "name": "p0_dpi_guard", "check": "dpi_intact" },
+      { "type": "condition", "name": "p0_modal_guard", "check": "no_modal_2ticks" },
+      { "type": "condition", "name": "p1_rune_guard", "check": "no_rune_3ticks" },
+      {
+        "type": "fallback",
+        "name": "p2_stuck_or_lara_work",
+        "children": [
+          {
+            "type": "reactive_sequence",
+            "name": "p2_not_stuck_branch",
+            "children": [
+              { "type": "condition", "name": "not_stuck", "check": "not_stuck_3cycles" },
+              {
+                "type": "fallback",
+                "name": "lara_priority_dispatcher",
+                "children": [
+                  {
+                    "type": "reactive_sequence",
+                    "name": "loot_sweep_95s_preempt",
+                    "children": [
+                      { "type": "condition", "name": "loot_sweep_due", "check": "loot_sweep_due" },
+                      { "type": "action_block", "name": "lara_sweep_loot", "block_file": "lara_sweep_loot.json" }
+                    ]
+                  },
+                  {
+                    "type": "reactive_sequence",
+                    "name": "micro_step_30_non_move",
+                    "children": [
+                      { "type": "condition", "name": "micro_step_required", "check": "micro_step_required" },
+                      { "type": "action_block", "name": "lara_micro_step", "block_file": "lara_micro_step.json" }
+                    ]
+                  },
+                  {
+                    "type": "cooldown",
+                    "name": "lara_erda_fountain_60s",
+                    "cooldown_cycles": 20,
+                    "child": {
+                      "type": "action_block",
+                      "name": "lara_erda_fountain_60s_act",
+                      "block_file": "lara_erda_fountain_60s.json"
+                    }
+                  },
+                  {
+                    "type": "cooldown",
+                    "name": "lara_burst_60s",
+                    "cooldown_cycles": 20,
+                    "child": {
+                      "type": "action_block",
+                      "name": "lara_burst_60s_act",
+                      "block_file": "lara_burst_60s.json"
+                    }
+                  },
+                  {
+                    "type": "fallback",
+                    "name": "lara_build_modes",
+                    "children": [
+                      {
+                        "type": "reactive_sequence",
+                        "name": "shuttle_river_mode",
+                        "children": [
+                          { "type": "condition", "name": "minimap_left_bound", "check": "minimap_left_bound" },
+                          { "type": "action_block", "name": "lara_river_shuttle", "block_file": "lara_river_shuttle.json" }
+                        ]
+                      },
+                      {
+                        "type": "reactive_sequence",
+                        "name": "portal_cycle_mode",
+                        "children": [
+                          { "type": "condition", "name": "minimap_right_bound", "check": "minimap_right_bound" },
+                          { "type": "action_block", "name": "lara_portal_teleport", "block_file": "lara_portal_teleport.json" }
+                        ]
+                      },
+                      {
+                        "type": "action_block",
+                        "name": "lara_anchor_farm",
+                        "block_file": "lara_anchor_farm.json"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "action_block",
+            "name": "p2_fallback_micro_step",
+            "block_file": "lara_micro_step.json"
+          }
+        ]
+      }
+    ]
+  }
+}

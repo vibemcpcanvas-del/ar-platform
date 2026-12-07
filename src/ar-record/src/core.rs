@@ -25,20 +25,28 @@ pub enum RecordedEvent {
         at_ms: u32,
         make_code: u16,
         dwell_ms: u32,
+        #[serde(default)]
+        minimap_xy: Option<[i32; 2]>,
     },
     KeyHold {
         at_ms: u32,
         make_code: u16,
         duration_ms: u32,
+        #[serde(default)]
+        minimap_xy: Option<[i32; 2]>,
     },
     Wait {
         at_ms: u32,
         ms: u32,
+        #[serde(default)]
+        minimap_xy: Option<[i32; 2]>,
     },
     RelClick {
         at_ms: u32,
         rect: NormalizedRect,
         button: String,
+        #[serde(default)]
+        minimap_xy: Option<[i32; 2]>,
     },
 }
 
@@ -51,6 +59,23 @@ impl RecordedEvent {
             | Self::RelClick { at_ms, .. } => *at_ms,
         }
     }
+
+    pub fn minimap_xy(&self) -> Option<[i32; 2]> {
+        match self {
+            Self::KeyTap { minimap_xy, .. }
+            | Self::KeyHold { minimap_xy, .. }
+            | Self::Wait { minimap_xy, .. }
+            | Self::RelClick { minimap_xy, .. } => *minimap_xy,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct BuildMetadata {
+    pub anchor_farm_point: Option<[i32; 2]>,
+    pub shuttle_river_endpoints: Option<[[i32; 2]; 2]>,
+    pub portal_cycle_pairs: Vec<[[i32; 2]; 2]>,
+    pub sweep_loot_waypoints: Vec<[i32; 2]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -87,6 +112,7 @@ pub struct CompileResult {
     pub dwell_clamped_count: u32,
     pub min_dwell_ms: u32,
     pub bt_tree: Value,
+    pub build_metadata: Option<BuildMetadata>,
 }
 
 fn new_block_ops() -> (Vec<PosixOp>, u32) {
@@ -192,6 +218,44 @@ pub fn compile_recording(
     let mut events = rec.events;
     events.sort_by_key(RecordedEvent::at_ms);
 
+    let coords: Vec<[i32; 2]> = events.iter().filter_map(RecordedEvent::minimap_xy).collect();
+    let build_metadata = if coords.is_empty() {
+        None
+    } else {
+        let sum_x: i64 = coords.iter().map(|c| i64::from(c[0])).sum();
+        let sum_y: i64 = coords.iter().map(|c| i64::from(c[1])).sum();
+        let n = coords.len() as i64;
+        let anchor = [(sum_x / n) as i32, (sum_y / n) as i32];
+
+        let left_pt = *coords.iter().min_by_key(|c| c[0]).unwrap();
+        let right_pt = *coords.iter().max_by_key(|c| c[0]).unwrap();
+
+        let mut portal_pairs = Vec::new();
+        let mut waypoints: Vec<[i32; 2]> = Vec::new();
+        for &pt in &coords {
+            if let Some(&prev) = waypoints.last() {
+                let dx = i64::from(pt[0] - prev[0]);
+                let dy = i64::from(pt[1] - prev[1]);
+                let d2 = dx * dx + dy * dy;
+                if d2 >= 150 * 150 {
+                    portal_pairs.push([prev, pt]);
+                }
+                if d2 >= 25 * 25 {
+                    waypoints.push(pt);
+                }
+            } else {
+                waypoints.push(pt);
+            }
+        }
+
+        Some(BuildMetadata {
+            anchor_farm_point: Some(anchor),
+            shuttle_river_endpoints: Some([left_pt, right_pt]),
+            portal_cycle_pairs: portal_pairs,
+            sweep_loot_waypoints: waypoints,
+        })
+    };
+
     let mut blocks: Vec<CompiledBlock> = Vec::new();
     let (mut cur_ops, mut cur_dur) = new_block_ops();
     let mut dwell_clamped_count: u32 = 0;
@@ -213,6 +277,7 @@ pub fn compile_recording(
                 at_ms,
                 make_code,
                 dwell_ms,
+                ..
             } => {
                 if dwell_ms < cfg.min_dwell_ms {
                     dwell_clamped_count += 1;
@@ -228,6 +293,7 @@ pub fn compile_recording(
                 at_ms,
                 make_code,
                 duration_ms,
+                ..
             } => {
                 if duration_ms < cfg.min_dwell_ms {
                     dwell_clamped_count += 1;
@@ -239,7 +305,7 @@ pub fn compile_recording(
                 ev_dur = ev_dur.saturating_add(norm);
                 prev_end_ms = at_ms.saturating_add(duration_ms);
             }
-            RecordedEvent::Wait { at_ms, ms } => {
+            RecordedEvent::Wait { at_ms, ms, .. } => {
                 if ms < cfg.min_dwell_ms {
                     dwell_clamped_count += 1;
                 }
@@ -252,6 +318,7 @@ pub fn compile_recording(
                 at_ms,
                 rect,
                 button,
+                ..
             } => {
                 rect.validate().map_err(|e| format!("invalid rel_click rect: {e}"))?;
                 ev_ops.push(PosixOp::RelClick { rect, button });
@@ -322,6 +389,7 @@ pub fn compile_recording(
         dwell_clamped_count,
         min_dwell_ms,
         bt_tree,
+        build_metadata,
     })
 }
 
@@ -387,5 +455,26 @@ mod tests {
 
         let unknown = r#"{"schema_version":"ar-recording.v1","recording_id":"x","extra":1,"events":[{"kind":"wait","at_ms":0,"ms":50}]}"#;
         assert!(compile_recording(unknown, "t", "s", CompileConfig::default()).is_err());
+    }
+
+    #[test]
+    fn extracts_minimap_xy_build_metadata_when_present() {
+        let rec = json!({
+            "schema_version": "ar-recording.v1",
+            "recording_id": "lara_xy_meta",
+            "events": [
+                { "kind": "key_hold", "at_ms": 0, "make_code": 77, "duration_ms": 1100, "minimap_xy": [200, 500] },
+                { "kind": "key_tap", "at_ms": 1200, "make_code": 72, "dwell_ms": 50, "minimap_xy": [450, 500] },
+                { "kind": "key_hold", "at_ms": 1400, "make_code": 75, "duration_ms": 1100, "minimap_xy": [780, 220] }
+            ]
+        })
+        .to_string();
+
+        let res = compile_recording(&rec, "lara-meta", "targets/maple-hunter/sequences", CompileConfig::default()).unwrap();
+        let meta = res.build_metadata.expect("expected build_metadata");
+        assert!(meta.anchor_farm_point.is_some());
+        assert_eq!(meta.shuttle_river_endpoints, Some([[200, 500], [780, 220]]));
+        assert_eq!(meta.portal_cycle_pairs.len(), 2);
+        assert_eq!(meta.sweep_loot_waypoints.len(), 3);
     }
 }

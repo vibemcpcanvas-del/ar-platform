@@ -40,6 +40,16 @@
         "block_files": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "build_metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "anchor_farm_point": { "type": ["array", "null"] },
+            "shuttle_river_endpoints": { "type": ["array", "null"] },
+            "portal_cycle_pairs": { "type": "array" },
+            "sweep_loot_waypoints": { "type": "array" }
+          }
         }
       }
     },

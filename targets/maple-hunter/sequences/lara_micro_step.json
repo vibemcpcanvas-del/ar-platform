@@ -1,0 +1,21 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "lara-micro-step",
+  "name": "Lara 30-Tick Non-Move Micro Step + Essence",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 60 },
+    { "op": "key_down", "make_code": 75 },
+    { "op": "wait_ms", "ms": 260 },
+    { "op": "key_up", "make_code": 75 },
+    { "op": "wait_ms", "ms": 350 },
+    { "op": "key_down", "make_code": 77 },
+    { "op": "wait_ms", "ms": 260 },
+    { "op": "key_up", "make_code": 77 },
+    { "op": "wait_ms", "ms": 350 },
+    { "op": "key_down", "make_code": 30 },
+    { "op": "wait_ms", "ms": 90 },
+    { "op": "key_up", "make_code": 30 },
+    { "op": "wait_ms", "ms": 730 }
+  ]
+}
