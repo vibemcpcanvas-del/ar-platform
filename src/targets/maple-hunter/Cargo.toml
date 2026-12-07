@@ -6,7 +6,6 @@ description = "Strongly-typed DomainSensorPack target runner for maple-hunter un
 
 [dependencies]
 ar-posix = { path = "../../ar-posix" }
-ar-run = { path = "../../ar-run" }
 
 [dev-dependencies]
 serde_json = "1"

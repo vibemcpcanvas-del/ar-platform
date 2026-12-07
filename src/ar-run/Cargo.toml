@@ -10,6 +10,7 @@ ar-humanizer = { path = "../ar-humanizer" }
 ar-lint = { path = "../ar-lint" }
 ar-posix = { path = "../ar-posix" }
 ar-probe = { path = "../ar-probe" }
+maple-hunter = { path = "../targets/maple-hunter" }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -135,6 +135,7 @@ dependencies = [
  "ar-lint",
  "ar-posix",
  "ar-probe",
+ "maple-hunter",
  "png",
  "serde",
  "serde_json",
@@ -2018,7 +2019,6 @@ name = "maple-hunter"
 version = "0.1.0"
 dependencies = [
  "ar-posix",
- "ar-run",
  "serde_json",
 ]
 

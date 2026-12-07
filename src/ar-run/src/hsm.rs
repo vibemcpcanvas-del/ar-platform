@@ -1,13 +1,5 @@
+pub use ar_posix::ports::LaraBuildMode;
 use statig::prelude::*;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LaraBuildMode {
-    #[default]
-    ShuttleRiver,
-    PortalCycle,
-    AnchorFarm,
-    SweepLoot,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionEvent {

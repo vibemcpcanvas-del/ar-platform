@@ -1,7 +1,8 @@
 use crate::hsm::{new_session_fsm, SessionEvent, State as HsmState};
-use crate::ports::{
-    ActuatorPort, ArProbeCaptureAdapter, Blackboard, DomainSensorPack, DryRunActuator,
-    EventStreamSensorPack, KmdfDriverKernelActuator, MockCapturePort, ScreenCapturePort,
+pub use crate::ports::{
+    ArProbeCaptureAdapter, Blackboard, DomainSensorPack, DryRunActuator, EventStreamSensorPack,
+    KmdfDriverKernelActuator, MockCapturePort, ScreenCapturePort, SensorEvent,
+    SensorProfileSimple, ActuatorPort,
 };
 use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
 use ar_lint::lint_sequence_json;
@@ -72,46 +73,6 @@ pub enum BtStatus {
     Failure,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct SensorEvent {
-    #[serde(default = "default_true")]
-    pub is_foreground: bool,
-    #[serde(default)]
-    pub resolution_changed: bool,
-    #[serde(default)]
-    pub dpi_changed: bool,
-    #[serde(default)]
-    pub esc_abort: bool,
-    #[serde(default)]
-    pub modal_detected: bool,
-    #[serde(default)]
-    pub rune_detected: bool,
-    #[serde(default)]
-    pub threat_detected: bool,
-    #[serde(default)]
-    pub coord_unchanged: bool,
-    #[serde(default = "default_mid")]
-    pub minimap_x: i32,
-    #[serde(default)]
-    pub target_x: Option<i32>,
-    #[serde(default)]
-    pub skill_due: bool,
-    #[serde(default = "default_true")]
-    pub quickslot_changed: bool,
-    #[serde(default)]
-    pub summon_a_expired: bool,
-    #[serde(default)]
-    pub summon_b_expired: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_mid() -> i32 {
-    500
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct BtAuditEntry {
     pub cycle: usize,
@@ -151,18 +112,23 @@ pub struct BtRunReport {
     pub audit_log: Vec<BtAuditEntry>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SensorProfileSimple {
-    pub schema_version: String,
-    pub profile_id: String,
-    #[serde(default)]
-    pub build_mode: Option<String>,
-    pub target_window: serde_json::Value,
-    pub dpi_policy: String,
-    pub capture_mode: String,
-    pub rois: Vec<serde_json::Value>,
-    pub thresholds: serde_json::Value,
+pub fn parse_hwnd_u64(raw: &str) -> Result<u64, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("empty HWND".to_string());
+    }
+    let val = if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+            .map_err(|_| format!("invalid hexadecimal HWND `{trimmed}`"))?
+    } else {
+        trimmed
+            .parse::<u64>()
+            .map_err(|_| format!("invalid decimal HWND `{trimmed}`"))?
+    };
+    if val == 0 {
+        return Err("HWND must be non-zero".to_string());
+    }
+    Ok(val)
 }
 
 pub struct BtEvalContext<'a> {
@@ -341,11 +307,24 @@ pub fn run_bt_session(
     platform_root: &Path,
     profile_path: &Path,
     tree_path: &Path,
+    hwnd_raw: Option<&str>,
     events: &[SensorEvent],
     max_cycles: usize,
     base_seed: u64,
     dry_run: bool,
 ) -> Result<BtRunReport, String> {
+    let (hwnd_u64, hwnd_str) = match hwnd_raw {
+        Some(raw) if !raw.trim().is_empty() => {
+            let trimmed = raw.trim();
+            let parsed = parse_hwnd_u64(trimmed)?;
+            (parsed, trimmed.to_string())
+        }
+        _ if !dry_run => {
+            return Err("Fail-Closed (Einval): --hwnd is required when --dry-run is not set".to_string());
+        }
+        _ => (0x1000, String::new()),
+    };
+
     let mut capture: Box<dyn ScreenCapturePort> = if events.is_empty() {
         Box::new(ArProbeCaptureAdapter::default())
     } else {
@@ -354,10 +333,23 @@ pub fn run_bt_session(
     let mut actuator: Box<dyn ActuatorPort> = if dry_run {
         Box::new(DryRunActuator::default())
     } else {
-        Box::new(KmdfDriverKernelActuator)
+        Box::new(KmdfDriverKernelActuator::new(&hwnd_str))
     };
     let mut sensor_pack: Box<dyn DomainSensorPack> = if events.is_empty() {
-        Box::new(crate::ports::ProfileRoiSensorPack)
+        let profile_raw = fs::read_to_string(profile_path)
+            .map_err(|e| format!("failed to read profile `{}`: {e}", profile_path.display()))?;
+        let profile: SensorProfileSimple =
+            serde_json::from_str(profile_raw.trim_start_matches('\u{FEFF}'))
+                .map_err(|e| format!("invalid profile JSON: {e}"))?;
+        let is_maple_hunter = profile.target.as_deref() == Some("maple-hunter")
+            || profile.profile_id.starts_with("maple-hunter");
+        if is_maple_hunter {
+            Box::new(maple_hunter::MapleHunterSensorPack::new(
+                maple_hunter::MapleHunterConfig::default(),
+            ))
+        } else {
+            Box::new(crate::ports::ProfileRoiSensorPack)
+        }
     } else {
         Box::new(EventStreamSensorPack::new(events.to_vec()))
     };
@@ -366,7 +358,7 @@ pub fn run_bt_session(
         platform_root,
         profile_path,
         tree_path,
-        0x1000,
+        hwnd_u64,
         capture.as_mut(),
         actuator.as_mut(),
         sensor_pack.as_mut(),
@@ -891,7 +883,7 @@ mod tests {
         let untuned_tree = raw_tree.replace("\"cooldown_cycles\": 2", "\"cooldown_cycles\": 30");
         let tmp_untuned = std::env::temp_dir().join("ar-run-untuned-maple-hunter.bt.json");
         fs::write(&tmp_untuned, &untuned_tree).unwrap();
-        let baseline = run_bt_session(root, &profile, &tmp_untuned, &events, 6, 4000, true).unwrap();
+        let baseline = run_bt_session(root, &profile, &tmp_untuned, None, &events, 6, 4000, true).unwrap();
         let _ = fs::remove_file(&tmp_untuned);
         assert!(
             baseline.trajectory_summary.resource_gap_ticks > 0,
@@ -905,7 +897,7 @@ mod tests {
         let tmp_tree = std::env::temp_dir().join("ar-run-tuned-maple-hunter.bt.json");
         fs::write(&tmp_tree, tuned_tree).unwrap();
 
-        let tuned = run_bt_session(root, &profile, &tmp_tree, &events, 6, 4000, true).unwrap();
+        let tuned = run_bt_session(root, &profile, &tmp_tree, None, &events, 6, 4000, true).unwrap();
         let _ = fs::remove_file(&tmp_tree);
 
         assert!(
@@ -1002,5 +994,24 @@ mod tests {
                 "missing KeyUp({code}) on halt"
             );
         }
+    }
+
+    #[test]
+    fn parse_hwnd_u64_and_run_bt_session_require_hwnd_when_live() {
+        assert_eq!(parse_hwnd_u64("0x60A06").unwrap(), 0x60A06);
+        assert_eq!(parse_hwnd_u64("395782").unwrap(), 395782);
+        assert!(parse_hwnd_u64("0x0").is_err());
+        assert!(parse_hwnd_u64("").is_err());
+        assert!(parse_hwnd_u64("not_hex").is_err());
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let profile = root.join("targets/maple-hunter/profiles/maple-hunter.live.profile.json");
+        let tree = root.join("targets/maple-hunter/trees/maple-hunter.live.bt.json");
+        let err = run_bt_session(root, &profile, &tree, None, &[], 1, 4000, false).unwrap_err();
+        assert!(err.contains("--hwnd"));
     }
 }

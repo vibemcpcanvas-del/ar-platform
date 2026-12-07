@@ -1,88 +1,12 @@
-use crate::bt::{SensorEvent, SensorProfileSimple};
-use crate::hsm::LaraBuildMode;
+pub use ar_posix::ports::{
+    Blackboard, CapturedFrame, DomainSensorPack, LaraBuildMode, SensorEvent, SensorProfileSimple,
+};
 use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel};
 use ar_probe::core::{compute_bgra_digest, format_hwnd, PixelRect, ProbeBackend};
-use std::collections::{HashMap, VecDeque};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CapturedFrame {
-    pub width: u32,
-    pub height: u32,
-    pub is_foreground: bool,
-    pub bgra: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Blackboard {
-    pub event: SensorEvent,
-    pub last_region_sha256: Option<String>,
-    pub custom_flags: HashMap<String, bool>,
-    pub at_left_edge: bool,
-    pub at_right_edge: bool,
-    pub summon_a_expired: bool,
-    pub summon_b_expired: bool,
-    pub rune_ready: bool,
-    pub modal_ticks: u32,
-    pub build_mode: LaraBuildMode,
-    pub elapsed_ms: u64,
-    pub loot_elapsed_ms: u64,
-    pub non_move_streak: u32,
-    pub micro_step_required: bool,
-    pub river_mount_cooldown_until_ms: u64,
-    pub wind_river_guard_until_ms: u64,
-    pub portal_jump_detected: bool,
-    pub player_x: i32,
-    pub player_y: i32,
-    pub erupt_due: bool,
-    pub swell_due: bool,
-    pub fountain_due: bool,
-    pub burst_due: bool,
-}
-
-impl Default for Blackboard {
-    fn default() -> Self {
-        Self {
-            event: SensorEvent {
-                is_foreground: true,
-                resolution_changed: false,
-                dpi_changed: false,
-                esc_abort: false,
-                modal_detected: false,
-                rune_detected: false,
-                threat_detected: false,
-                coord_unchanged: false,
-                minimap_x: 500,
-                target_x: None,
-                skill_due: false,
-                quickslot_changed: true,
-                summon_a_expired: false,
-                summon_b_expired: false,
-            },
-            last_region_sha256: None,
-            custom_flags: HashMap::new(),
-            at_left_edge: false,
-            at_right_edge: false,
-            summon_a_expired: false,
-            summon_b_expired: false,
-            rune_ready: false,
-            modal_ticks: 0,
-            build_mode: LaraBuildMode::ShuttleRiver,
-            elapsed_ms: 0,
-            loot_elapsed_ms: 0,
-            non_move_streak: 0,
-            micro_step_required: false,
-            river_mount_cooldown_until_ms: 0,
-            wind_river_guard_until_ms: 0,
-            portal_jump_detected: false,
-            player_x: 500,
-            player_y: 500,
-            erupt_due: false,
-            swell_due: false,
-            fountain_due: false,
-            burst_due: false,
-        }
-    }
-}
+use std::collections::VecDeque;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// Port 1: Client frame capture interface (4-tier ar-probe or mock).
 pub trait ScreenCapturePort {
@@ -92,16 +16,6 @@ pub trait ScreenCapturePort {
 /// Port 2: Action execution interface (KmdfDriverKernel Fail-Closed or DryRunRecordingKernel).
 pub trait ActuatorPort {
     fn arm_and_execute(&mut self, sequence: &ActionSequenceV1) -> Result<String, String>;
-}
-
-/// Port 3: Domain sensor pack interpreting captured frames into Blackboard state.
-pub trait DomainSensorPack {
-    fn sense(
-        &mut self,
-        frame: &CapturedFrame,
-        profile: &SensorProfileSimple,
-        bb: &mut Blackboard,
-    ) -> Result<(), String>;
 }
 
 pub struct ArProbeCaptureAdapter {
@@ -199,13 +113,42 @@ impl ActuatorPort for DryRunActuator {
     }
 }
 
-pub struct KmdfDriverKernelActuator;
+pub struct KmdfDriverKernelActuator {
+    pub hwnd: String,
+    pub bin_dir: PathBuf,
+}
+
+impl KmdfDriverKernelActuator {
+    pub fn new(hwnd: impl Into<String>) -> Self {
+        let bin_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from(r"D:\ar-platform\bin"));
+        Self {
+            hwnd: hwnd.into(),
+            bin_dir,
+        }
+    }
+
+    pub fn with_bin_dir(hwnd: impl Into<String>, bin_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            hwnd: hwnd.into(),
+            bin_dir: bin_dir.into(),
+        }
+    }
+}
 
 impl ActuatorPort for KmdfDriverKernelActuator {
     fn arm_and_execute(&mut self, sequence: &ActionSequenceV1) -> Result<String, String> {
+        if self.hwnd.trim().is_empty() {
+            return Err(
+                "Fail-Closed (Einval): --hwnd is required for live KmdfDriverKernelActuator"
+                    .to_string(),
+            );
+        }
         sequence
             .validate()
-            .map_err(|e| format!("sequence validation failed: {e:?}"))?;
+            .map_err(|e| format!("Fail-Closed (Einval): sequence validation failed: {e:?}"))?;
         let status = ar_drvctl::build_status(ar_drvctl::default_probe().as_ref());
         if !status.ready {
             // ADR-001 / ADR-002 invariant: never fall back to SendInput.
@@ -214,7 +157,54 @@ impl ActuatorPort for KmdfDriverKernelActuator {
                 status.detail
             ));
         }
-        Ok("S7".to_string())
+
+        let seq_json = serde_json::to_string(sequence)
+            .map_err(|e| format!("Fail-Closed (Einval): sequence serialize failed: {e}"))?;
+        let ar_sh_path = self.bin_dir.join("ar-sh.exe");
+        let mut cmd = Command::new(&ar_sh_path);
+        cmd.args(["arm", "--hwnd", &self.hwnd])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().map_err(|e| {
+            format!(
+                "Fail-Closed (Enodev): failed to spawn `{}`: {e}",
+                ar_sh_path.display()
+            )
+        })?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(seq_json.as_bytes())
+                .map_err(|e| format!("Fail-Closed (Einval): failed to write stdin to ar-sh: {e}"))?;
+        }
+        let output = child
+            .wait_with_output()
+            .map_err(|e| format!("Fail-Closed (Enodev): failed waiting for ar-sh: {e}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if !output.status.success() {
+            return Err(format!(
+                "Fail-Closed (Einval): ar-sh arm failed (exit={:?}): {stderr}",
+                output.status.code()
+            ));
+        }
+        let val: serde_json::Value = serde_json::from_str(&stdout)
+            .map_err(|e| format!("Fail-Closed (Einval): invalid ar-sh JSON: {e}"))?;
+        let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        let state = val
+            .get("state")
+            .and_then(|v| v.as_str())
+            .unwrap_or("S9")
+            .to_string();
+        if !ok {
+            let hint = val
+                .get("hint")
+                .and_then(|v| v.as_str())
+                .unwrap_or("ar-sh arm returned ok=false");
+            return Err(format!("Fail-Closed (Eacces/Einval): {hint} (state={state})"));
+        }
+        Ok(state)
     }
 }
 
@@ -296,6 +286,7 @@ mod tests {
             schema_version: "ar-sensor-profile.v1".to_string(),
             profile_id: "test".to_string(),
             build_mode: None,
+            target: None,
             target_window: serde_json::json!({ "expected_width": 4, "expected_height": 4 }),
             dpi_policy: "PerMonitorV2".to_string(),
             capture_mode: "bitblt_with_printwindow_fallback".to_string(),
@@ -308,5 +299,25 @@ mod tests {
         assert!(!bb.event.resolution_changed);
         assert_eq!(bb.last_region_sha256.as_ref().unwrap().len(), 64);
         assert_eq!(bb.custom_flags.get("resolution_ok"), Some(&true));
+    }
+
+    #[test]
+    fn kmdf_actuator_requires_hwnd_and_fails_closed_without_sendinput() {
+        let seq = ActionSequenceV1 {
+            schema_version: "ar-posix.v1".to_string(),
+            id: "test-kmdf".to_string(),
+            name: "test".to_string(),
+            ops: vec![ar_posix::PosixOp::WaitMs { ms: 45 }],
+        };
+
+        let mut no_hwnd = KmdfDriverKernelActuator::new("");
+        let err = no_hwnd.arm_and_execute(&seq).unwrap_err();
+        assert!(err.contains("--hwnd"));
+
+        let mut with_hwnd = KmdfDriverKernelActuator::with_bin_dir("0x60A06", r"D:\ar-platform\bin");
+        // In CI/sandbox without KMDF driver installed, must fail closed without SendInput fallback;
+        // if driver is present, ar-sh arm will still reject nonexistent HWND 0x60A06 fail-closed.
+        let res = with_hwnd.arm_and_execute(&seq);
+        assert!(res.is_err());
     }
 }

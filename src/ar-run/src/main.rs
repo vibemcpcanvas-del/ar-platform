@@ -827,6 +827,7 @@ fn main() {
                 &bt_cfg.platform_root,
                 &bt_cfg.profile,
                 &bt_cfg.tree,
+                bt_cfg.hwnd.as_deref(),
                 &events,
                 bt_cfg.max_cycles,
                 bt_cfg.seed,
