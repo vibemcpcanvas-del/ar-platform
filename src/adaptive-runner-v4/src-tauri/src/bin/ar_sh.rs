@@ -3,8 +3,11 @@ use std::sync::Arc;
 
 use adaptive_runner_v4::ar_posix_adapter::{windows_response, ArPosixKernelAdapter};
 use adaptive_runner_v4::hid_ioctl::{ArHidDriver, DriverError};
+use adaptive_runner_v4::state_machine::{ActionSequence as InternalActionSequence, ActionStep, MouseButton};
 use adaptive_runner_v4::window_picker::list_visible_windows;
-use ar_posix::{ActionSequenceV1, ArPosixKernel, KernelStatus, PosixErrno, SyscallResponse};
+use ar_posix::{
+    ActionSequenceV1, ArPosixKernel, KernelStatus, PosixErrno, PosixOp, SyscallResponse,
+};
 #[cfg(test)]
 use ar_posix::WindowInfo;
 use serde::Serialize;
@@ -52,18 +55,83 @@ fn parse_hwnd(value: &str) -> Option<u64> {
     (parsed != 0).then_some(parsed)
 }
 
+fn internal_to_posix_sequence(seq: &InternalActionSequence) -> Result<ActionSequenceV1, PosixErrno> {
+    seq.validate().map_err(|_| PosixErrno::Einval)?;
+    let ops = seq
+        .steps
+        .iter()
+        .map(|step| match step {
+            ActionStep::TypeText { text } => Ok(PosixOp::TypeAscii { text: text.clone() }),
+            ActionStep::TypeSecret { token } => {
+                let alias = token
+                    .strip_prefix("{{SECRET:")
+                    .and_then(|s| s.strip_suffix("}}"))
+                    .ok_or(PosixErrno::Einval)?;
+                Ok(PosixOp::TypeSecret {
+                    alias: alias.to_owned(),
+                })
+            }
+            ActionStep::KeyPress { make_code } => Ok(PosixOp::KeyPress {
+                make_code: *make_code,
+            }),
+            ActionStep::KeyDown { make_code } => Ok(PosixOp::KeyDown {
+                make_code: *make_code,
+            }),
+            ActionStep::KeyUp { make_code } => Ok(PosixOp::KeyUp {
+                make_code: *make_code,
+            }),
+            ActionStep::PointerClickNormalized { rect, button } => Ok(PosixOp::RelClick {
+                rect: *rect,
+                button: match button {
+                    MouseButton::Left => "left".to_owned(),
+                    MouseButton::Right => "right".to_owned(),
+                },
+            }),
+            ActionStep::PointerClick { .. } => Err(PosixErrno::Einval),
+            ActionStep::WaitMs { duration_ms } => Ok(PosixOp::WaitMs { ms: *duration_ms }),
+        })
+        .collect::<Result<Vec<_>, PosixErrno>>()?;
+
+    let posix_seq = ActionSequenceV1 {
+        schema_version: "ar-posix.v1".to_owned(),
+        id: seq.id.clone(),
+        name: seq.name.clone(),
+        ops,
+    };
+    posix_seq.validate()?;
+    Ok(posix_seq)
+}
+
+fn parse_arm_sequence(input: &str) -> Result<ActionSequenceV1, SyscallResponse<()>> {
+    if let Ok(internal) = serde_json::from_str::<InternalActionSequence>(input) {
+        return internal_to_posix_sequence(&internal)
+            .map_err(|_| cli_error(PosixErrno::Einval, "S1", "invalid action sequence"));
+    }
+    let sequence = serde_json::from_str::<ActionSequenceV1>(input)
+        .map_err(|_| cli_error(PosixErrno::Einval, "S1", "invalid action sequence JSON"))?;
+    if sequence.validate().is_err() {
+        return Err(cli_error(PosixErrno::Einval, "S1", "invalid action sequence"));
+    }
+    Ok(sequence)
+}
+
+#[cfg(test)]
+fn arm_from_json<K: ArPosixKernel>(kernel: &mut K, input: &str) -> SyscallResponse<()> {
+    match parse_arm_sequence(input) {
+        Ok(sequence) => kernel.arm_sequence(&sequence),
+        Err(err) => err,
+    }
+}
+
 fn arm_command(hwnd: u64) -> SyscallResponse<()> {
     let mut input = String::new();
     if io::stdin().read_to_string(&mut input).is_err() {
         return cli_error(PosixErrno::Einval, "S1", "could not read action sequence");
     }
-    let sequence = match serde_json::from_str::<ActionSequenceV1>(&input) {
-        Ok(sequence) => sequence,
-        Err(_) => return cli_error(PosixErrno::Einval, "S1", "invalid action sequence JSON"),
+    let sequence = match parse_arm_sequence(&input) {
+        Ok(seq) => seq,
+        Err(err) => return err,
     };
-    if sequence.validate().is_err() {
-        return cli_error(PosixErrno::Einval, "S1", "invalid action sequence");
-    }
     with_kernel(Some(hwnd), |kernel| kernel.arm_sequence(&sequence))
 }
 
@@ -196,15 +264,50 @@ mod tests {
         assert_eq!(kernel.arm_calls.get(), 1);
     }
 
-    fn arm_from_json<K: ArPosixKernel>(kernel: &mut K, input: &str) -> SyscallResponse<()> {
-        let sequence = match serde_json::from_str::<ActionSequenceV1>(input) {
-            Ok(sequence) => sequence,
-            Err(_) => return cli_error(PosixErrno::Einval, "S1", "invalid action sequence JSON"),
+    #[test]
+    fn arm_accepts_both_internal_steps_and_ar_posix_ops_json() {
+        let mut kernel = MockKernel {
+            arm_calls: Cell::new(0),
         };
-        if sequence.validate().is_err() {
-            return cli_error(PosixErrno::Einval, "S1", "invalid action sequence");
-        }
-        kernel.arm_sequence(&sequence)
+
+        let posix_json = r#"{
+            "schema_version": "ar-posix.v1",
+            "id": "lara_posix_test",
+            "name": "Lara Posix Test",
+            "ops": [
+                { "op": "key_down", "make_code": 32 },
+                { "op": "wait_ms", "ms": 80 },
+                { "op": "key_up", "make_code": 32 }
+            ]
+        }"#;
+        let posix_seq = parse_arm_sequence(posix_json).unwrap();
+        let converted = adaptive_runner_v4::ar_posix_adapter::convert_sequence(&posix_seq).unwrap();
+        assert_eq!(
+            converted.steps,
+            vec![
+                ActionStep::KeyDown { make_code: 32 },
+                ActionStep::WaitMs { duration_ms: 80 },
+                ActionStep::KeyUp { make_code: 32 },
+            ]
+        );
+        let resp_posix = arm_from_json(&mut kernel, posix_json);
+        assert!(resp_posix.ok);
+        assert_eq!(resp_posix.state, "S7");
+
+        let internal_json = r#"{
+            "id": "internal_test",
+            "name": "Internal Test",
+            "assume_english_ime": "AssumeEnglishOnBlock",
+            "steps": [
+                { "kind": "key_down", "make_code": 30 },
+                { "kind": "wait_ms", "duration_ms": 60 },
+                { "kind": "key_up", "make_code": 30 }
+            ]
+        }"#;
+        let resp_internal = arm_from_json(&mut kernel, internal_json);
+        assert!(resp_internal.ok);
+        assert_eq!(resp_internal.state, "S7");
+        assert_eq!(kernel.arm_calls.get(), 2);
     }
 
     #[test]

@@ -294,6 +294,24 @@ pub fn execute_sequence(
                     last_latency_ms,
                 )?;
             }
+            ActionStep::KeyDown { make_code } => {
+                last_latency_ms = inject_scancode_edge(
+                    *make_code,
+                    true,
+                    driver,
+                    guard,
+                    fg_probe,
+                )?;
+            }
+            ActionStep::KeyUp { make_code } => {
+                last_latency_ms = inject_scancode_edge(
+                    *make_code,
+                    false,
+                    driver,
+                    guard,
+                    fg_probe,
+                )?;
+            }
             ActionStep::PointerClick { target_box, button } => {
                 last_latency_ms = inject_pointer_click(
                     *target_box,
@@ -417,6 +435,30 @@ fn inject_ascii_text(
         interruptible_wait_ms(guard, fg_probe, dt)?;
     }
     Ok(())
+}
+
+fn inject_scancode_edge(
+    make_code: u16,
+    is_make: bool,
+    driver: &dyn HidDriverTransport,
+    guard: &AuthorityGuard,
+    fg_probe: &dyn ForegroundWindowProbe,
+) -> Result<f64, AbortReason> {
+    guard.verify_active(fg_probe)?;
+    let ext = if is_extended_make_code(make_code) {
+        KEY_E0
+    } else {
+        0
+    };
+    let edge_flag = if is_make { KEY_MAKE } else { KEY_BREAK };
+    let (res, lat) = MotorRt::measure_ioctl_latency_ms(|| {
+        driver.inject_keyboard(ArKeyPacket {
+            make_code,
+            flags: edge_flag | ext,
+        })
+    });
+    res.map_err(|_| AbortReason::IoctlFailure)?;
+    Ok(lat)
 }
 
 fn inject_scancode_tap(

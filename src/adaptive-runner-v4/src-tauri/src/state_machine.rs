@@ -70,6 +70,10 @@ pub enum ActionStep {
     TypeSecret { token: String },
     /// Press a single hardware scan code.
     KeyPress { make_code: u16 },
+    /// Press and hold a single hardware scan code (KEY_MAKE).
+    KeyDown { make_code: u16 },
+    /// Release a single hardware scan code (KEY_BREAK).
+    KeyUp { make_code: u16 },
     /// Move pointer into a UI bounding box and click (clamped inside 15% inner margin).
     PointerClick {
         target_box: UiRect,
@@ -129,6 +133,8 @@ impl ActionSequence {
                 ActionStep::TypeText { text } => format!("TYPE \"{}\"", text),
                 ActionStep::TypeSecret { .. } => "TYPE ••••".to_string(),
                 ActionStep::KeyPress { make_code } => format!("KEY 0x{:02X}", make_code),
+                ActionStep::KeyDown { make_code } => format!("KEY_DOWN 0x{:02X}", make_code),
+                ActionStep::KeyUp { make_code } => format!("KEY_UP 0x{:02X}", make_code),
                 ActionStep::PointerClick { target_box, button } => format!(
                     "CLICK {:?} [{}, {}, {}, {}]",
                     button, target_box.left, target_box.top, target_box.right, target_box.bottom
