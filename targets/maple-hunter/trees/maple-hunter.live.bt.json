@@ -65,20 +65,14 @@
                     "name": "lara_build_modes",
                     "children": [
                       {
-                        "type": "reactive_sequence",
-                        "name": "shuttle_river_mode",
-                        "children": [
-                          { "type": "condition", "name": "minimap_left_bound", "check": "minimap_left_bound" },
-                          { "type": "action_block", "name": "lara_river_shuttle", "block_file": "lara_river_shuttle.json" }
-                        ]
-                      },
-                      {
-                        "type": "reactive_sequence",
-                        "name": "portal_cycle_mode",
-                        "children": [
-                          { "type": "condition", "name": "minimap_right_bound", "check": "minimap_right_bound" },
-                          { "type": "action_block", "name": "lara_portal_teleport", "block_file": "lara_portal_teleport.json" }
-                        ]
+                        "type": "cooldown",
+                        "name": "portal_cycle_teleport",
+                        "cooldown_cycles": 2,
+                        "child": {
+                          "type": "action_block",
+                          "name": "lara_portal_teleport",
+                          "block_file": "lara_portal_teleport.json"
+                        }
                       },
                       {
                         "type": "action_block",

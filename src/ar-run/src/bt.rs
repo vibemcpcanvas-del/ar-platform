@@ -156,6 +156,8 @@ pub struct BtRunReport {
 pub struct SensorProfileSimple {
     pub schema_version: String,
     pub profile_id: String,
+    #[serde(default)]
+    pub build_mode: Option<String>,
     pub target_window: serde_json::Value,
     pub dpi_policy: String,
     pub capture_mode: String,

@@ -295,6 +295,7 @@ mod tests {
         let profile = SensorProfileSimple {
             schema_version: "ar-sensor-profile.v1".to_string(),
             profile_id: "test".to_string(),
+            build_mode: None,
             target_window: serde_json::json!({ "expected_width": 4, "expected_height": 4 }),
             dpi_policy: "PerMonitorV2".to_string(),
             capture_mode: "bitblt_with_printwindow_fallback".to_string(),

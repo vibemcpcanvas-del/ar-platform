@@ -17,6 +17,10 @@
   "properties": {
     "schema_version": { "type": "string", "const": "ar-sensor-profile.v1" },
     "profile_id": { "type": "string", "minLength": 1 },
+    "build_mode": {
+      "type": "string",
+      "enum": ["ShuttleRiver", "PortalCycle", "AnchorFarm", "SweepLoot"]
+    },
     "target_window": { "$ref": "#/$defs/TargetWindowSpec" },
     "dpi_policy": { "type": "string", "const": "PerMonitorV2" },
     "capture_mode": { "type": "string", "const": "bitblt_with_printwindow_fallback" },

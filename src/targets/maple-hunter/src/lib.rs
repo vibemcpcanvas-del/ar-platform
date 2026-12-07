@@ -267,6 +267,7 @@ mod tests {
         SensorProfileSimple {
             schema_version: "ar-sensor-profile.v1".to_string(),
             profile_id: "maple-hunter".to_string(),
+            build_mode: None,
             target_window: serde_json::json!({
                 "title_contains": "maple-test",
                 "expected_width": 200,
