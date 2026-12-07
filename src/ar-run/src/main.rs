@@ -818,6 +818,8 @@ fn main() {
                     target_x: None,
                     skill_due: false,
                     quickslot_changed: true,
+                    summon_a_expired: false,
+                    summon_b_expired: false,
                 }],
             };
 

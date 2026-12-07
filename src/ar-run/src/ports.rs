@@ -40,6 +40,8 @@ impl Default for Blackboard {
                 target_x: None,
                 skill_due: false,
                 quickslot_changed: true,
+                summon_a_expired: false,
+                summon_b_expired: false,
             },
             last_region_sha256: None,
             custom_flags: HashMap::new(),
@@ -241,6 +243,8 @@ impl DomainSensorPack for EventStreamSensorPack {
         bb: &mut Blackboard,
     ) -> Result<(), String> {
         let ev = self.events.pop_front().unwrap_or_else(|| self.last.clone());
+        bb.summon_a_expired = ev.summon_a_expired;
+        bb.summon_b_expired = ev.summon_b_expired;
         bb.event = ev;
         Ok(())
     }

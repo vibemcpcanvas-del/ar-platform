@@ -33,3 +33,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 10. **Phase 07A — First Production Target (`maple-hunter`) Strongly-Typed `DomainSensorPack` & Data Bundle** (`harness/build/phase-07a-maple-hunter-target-bundle.md`)
     - Objective: Implement `src/targets/maple-hunter` (`MapleHunterSensorPack` implementing `DomainSensorPack`), create `targets/maple-hunter/` bundle (`profiles/`, `trees/`, `sequences/`, `fixtures/`), extend `SDK/eval-recipe.ps1` and `scripts/verify_workspace.py` for target bundles & VLM-exclusion, and verify all gates.
     - Status: `Complete`
+11. **Phase 07B — Trajectory-Driven Autonomous `Optimize-Loop` & Held-Out Rollback** (`harness/build/phase-07b-trajectory-optimize-loop.md`)
+    - Objective: Extend `ar-run` `bt` output with `trajectory_summary`, add `fitness_score` + `bottleneck_hint` to `SDK/eval-recipe.ps1` (preserving strict `goal_status` gates), mirror `Optimize-Loop` protocol into `recipe-author` skills, demonstrate `targets/maple-hunter` optimization dry-run, and verify all gates.
+    - Status: `Complete`

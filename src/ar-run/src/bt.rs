@@ -7,7 +7,7 @@ use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
 use ar_lint::lint_sequence_json;
 use ar_posix::PosixOp;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 
@@ -96,6 +96,10 @@ pub struct SensorEvent {
     pub skill_due: bool,
     #[serde(default = "default_true")]
     pub quickslot_changed: bool,
+    #[serde(default)]
+    pub summon_a_expired: bool,
+    #[serde(default)]
+    pub summon_b_expired: bool,
 }
 
 fn default_true() -> bool {
@@ -116,6 +120,15 @@ pub struct BtAuditEntry {
     pub detail: String,
 }
 
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct TrajectorySummary {
+    pub node_activations: BTreeMap<String, u32>,
+    pub preemptions: u32,
+    pub resource_gap_ticks: u32,
+    pub idle_patrol_ticks: u32,
+    pub max_preemption_ticks: u32,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct BtRunReport {
     pub schema_version: String,
@@ -132,6 +145,7 @@ pub struct BtRunReport {
     pub min_dwell_ms: u32,
     pub p2_retries: u32,
     pub directions_used: Vec<String>,
+    pub trajectory_summary: TrajectorySummary,
     pub audit_log: Vec<BtAuditEntry>,
 }
 
@@ -165,6 +179,7 @@ pub struct BtEvalContext<'a> {
     pub base_seed: u64,
     pub sequence_dir: std::path::PathBuf,
     pub failed_guard: Option<ConditionCheck>,
+    pub node_activations: BTreeMap<String, u32>,
 }
 
 impl<'a> BtEvalContext<'a> {
@@ -220,6 +235,15 @@ impl<'a> BtEvalContext<'a> {
 }
 
 pub fn tick_bt_node(node: &BtNode, ctx: &mut BtEvalContext) -> Result<BtStatus, String> {
+    let node_name = match node {
+        BtNode::Condition { name, .. }
+        | BtNode::ReactiveSequence { name, .. }
+        | BtNode::Fallback { name, .. }
+        | BtNode::Cooldown { name, .. }
+        | BtNode::ActionBlock { name, .. } => name,
+    };
+    *ctx.node_activations.entry(node_name.clone()).or_insert(0) += 1;
+
     match node {
         BtNode::Condition { check, .. } => {
             if ctx.check_condition(*check) {
@@ -255,11 +279,8 @@ pub fn tick_bt_node(node: &BtNode, ctx: &mut BtEvalContext) -> Result<BtStatus, 
             cooldown_cycles,
             child,
         } => {
-            let due = ctx.event.skill_due
-                || ctx
-                    .cooldown_last_cycle
-                    .get(name)
-                    .is_some_and(|&last| (ctx.cycle - last) >= (*cooldown_cycles as usize));
+            let last = ctx.cooldown_last_cycle.get(name).copied().unwrap_or(0);
+            let due = ctx.event.skill_due || (ctx.cycle - last) >= (*cooldown_cycles as usize);
             if !due {
                 return Ok(BtStatus::Failure);
             }
@@ -385,6 +406,7 @@ pub fn run_bt_session_with_ports(
         base_seed,
         sequence_dir: platform_root.join(&tree.sequence_dir),
         failed_guard: None,
+        node_activations: BTreeMap::new(),
     };
 
     let mut audit_log = Vec::new();
@@ -392,6 +414,11 @@ pub fn run_bt_session_with_ports(
     let mut halted_tier: Option<String> = None;
     let mut preempted_p3 = false;
     let mut cycles_executed = 0usize;
+    let mut preemptions: u32 = 0;
+    let mut resource_gap_ticks: u32 = 0;
+    let mut idle_patrol_ticks: u32 = 0;
+    let mut max_preemption_ticks: u32 = 0;
+    let mut preemption_pending_since: Option<usize> = None;
 
     for cycle in 1..=max_cycles {
         let frame = capture.capture_client_frame(hwnd)?;
@@ -428,9 +455,28 @@ pub fn run_bt_session_with_ports(
 
         cycles_executed = cycle;
 
+        let interrupt_active = !ev.is_foreground
+            || ev.resolution_changed
+            || ev.dpi_changed
+            || ev.esc_abort
+            || ev.modal_detected
+            || ev.rune_detected
+            || ev.threat_detected
+            || ev.coord_unchanged;
+        if interrupt_active {
+            if preemption_pending_since.is_none() {
+                preemption_pending_since = Some(cycle);
+            }
+        } else {
+            preemption_pending_since = None;
+        }
+
         if ev.esc_abort {
             fsm.handle(&SessionEvent::EscAbort);
             halted_tier = Some("P0".to_string());
+            preemptions += 1;
+            let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+            max_preemption_ticks = max_preemption_ticks.max(lat);
             audit_log.push(BtAuditEntry {
                 cycle,
                 hsm_state: "AbortedS9".to_string(),
@@ -446,6 +492,9 @@ pub fn run_bt_session_with_ports(
         if ctx.stuck_streak >= 3 && ctx.p2_retries >= 2 {
             fsm.handle(&SessionEvent::StuckExhausted);
             halted_tier = Some("P2".to_string());
+            preemptions += 1;
+            let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+            max_preemption_ticks = max_preemption_ticks.max(lat);
             audit_log.push(BtAuditEntry {
                 cycle,
                 hsm_state: "AbortedS9".to_string(),
@@ -463,6 +512,9 @@ pub fn run_bt_session_with_ports(
                 Some(ConditionCheck::IsForeground) => {
                     fsm.handle(&SessionEvent::FocusLost);
                     halted_tier = Some("P0".to_string());
+                    preemptions += 1;
+                    let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+                    max_preemption_ticks = max_preemption_ticks.max(lat);
                     audit_log.push(BtAuditEntry {
                         cycle,
                         hsm_state: "AbortedS9".to_string(),
@@ -476,6 +528,9 @@ pub fn run_bt_session_with_ports(
                 Some(ConditionCheck::ResolutionIntact | ConditionCheck::DpiIntact) => {
                     fsm.handle(&SessionEvent::ResolutionOrDpiChanged);
                     halted_tier = Some("P0".to_string());
+                    preemptions += 1;
+                    let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+                    max_preemption_ticks = max_preemption_ticks.max(lat);
                     audit_log.push(BtAuditEntry {
                         cycle,
                         hsm_state: "AbortedS9".to_string(),
@@ -489,6 +544,9 @@ pub fn run_bt_session_with_ports(
                 Some(ConditionCheck::NoModal2ticks) => {
                     fsm.handle(&SessionEvent::ModalConfirmed);
                     halted_tier = Some("P0".to_string());
+                    preemptions += 1;
+                    let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+                    max_preemption_ticks = max_preemption_ticks.max(lat);
                     audit_log.push(BtAuditEntry {
                         cycle,
                         hsm_state: "AbortedS9".to_string(),
@@ -505,6 +563,9 @@ pub fn run_bt_session_with_ports(
                     }
                     fsm.handle(&SessionEvent::RuneOrThreat3Ticks);
                     halted_tier = Some("P1".to_string());
+                    preemptions += 1;
+                    let lat = preemption_pending_since.map_or(1, |s| (cycle - s + 1) as u32);
+                    max_preemption_ticks = max_preemption_ticks.max(lat);
                     audit_log.push(BtAuditEntry {
                         cycle,
                         hsm_state: "PausedHitl".to_string(),
@@ -517,6 +578,22 @@ pub fn run_bt_session_with_ports(
                 }
                 _ => {}
             }
+        }
+
+        let executed_resource_deploy = ctx.executed_blocks.iter().any(|b| {
+            !b.starts_with("patrol_") && !b.starts_with("nav_move_") && b != "nav_unstuck_jump.json"
+        });
+        let executed_patrol = ctx
+            .executed_blocks
+            .iter()
+            .any(|b| b.starts_with("patrol_") || b.starts_with("nav_move_"));
+
+        if (bb.summon_a_expired || bb.summon_b_expired || ev.skill_due) && !executed_resource_deploy
+        {
+            resource_gap_ticks += 1;
+        }
+        if executed_patrol {
+            idle_patrol_ticks += 1;
         }
 
         if let Some(block) = ctx.executed_blocks.last().cloned() {
@@ -565,6 +642,13 @@ pub fn run_bt_session_with_ports(
         min_dwell_ms,
         p2_retries: ctx.p2_retries,
         directions_used,
+        trajectory_summary: TrajectorySummary {
+            node_activations: ctx.node_activations,
+            preemptions,
+            resource_gap_ticks,
+            idle_patrol_ticks,
+            max_preemption_ticks,
+        },
         audit_log,
     })
 }
@@ -609,6 +693,8 @@ mod tests {
                 target_x: None,
                 skill_due: true,
                 quickslot_changed: true,
+                summon_a_expired: false,
+                summon_b_expired: false,
             },
             modal_streak: 0,
             p1_streak: 3,
@@ -625,6 +711,7 @@ mod tests {
             base_seed: 1,
             sequence_dir: std::path::PathBuf::from("."),
             failed_guard: None,
+            node_activations: BTreeMap::new(),
         };
 
         let res = tick_bt_node(&tree, &mut ctx).unwrap();
@@ -691,5 +778,76 @@ mod tests {
         assert!(report.preempted_p3);
         assert_eq!(report.cycles_executed, 4);
         assert_eq!(actuator.kernel.recorded_sequences().len(), 3);
+        assert_eq!(report.trajectory_summary.preemptions, 1);
+        assert_eq!(report.trajectory_summary.max_preemption_ticks, 3);
+    }
+
+    #[test]
+    fn trajectory_summary_measures_resource_gap_and_improves_after_cooldown_tuning() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let profile = root.join("targets/maple-hunter/profiles/maple-hunter.profile.json");
+        let base_tree_path = root.join("targets/maple-hunter/trees/maple-hunter.bt.json");
+
+        // 6-tick scenario where summon_a is expired on ticks 2..6
+        let events: Vec<SensorEvent> = (1..=6)
+            .map(|cycle| SensorEvent {
+                is_foreground: true,
+                resolution_changed: false,
+                dpi_changed: false,
+                esc_abort: false,
+                modal_detected: false,
+                rune_detected: false,
+                threat_detected: false,
+                coord_unchanged: false,
+                minimap_x: 500,
+                target_x: None,
+                skill_due: false,
+                quickslot_changed: true,
+                summon_a_expired: cycle >= 2,
+                summon_b_expired: false,
+            })
+            .collect();
+
+        // Un-tuned tree (cooldown_cycles = 30) leaves summon_a_expired unaddressed
+        let raw_tree = fs::read_to_string(&base_tree_path).unwrap();
+        let untuned_tree = raw_tree.replace("\"cooldown_cycles\": 2", "\"cooldown_cycles\": 30");
+        let tmp_untuned = std::env::temp_dir().join("ar-run-untuned-maple-hunter.bt.json");
+        fs::write(&tmp_untuned, &untuned_tree).unwrap();
+        let baseline = run_bt_session(root, &profile, &tmp_untuned, &events, 6, 4000, true).unwrap();
+        let _ = fs::remove_file(&tmp_untuned);
+        assert!(
+            baseline.trajectory_summary.resource_gap_ticks > 0,
+            "expected resource_gap_ticks > 0 when summon_a_expired is neglected"
+        );
+        assert_eq!(baseline.trajectory_summary.resource_gap_ticks, 5);
+        assert_eq!(baseline.trajectory_summary.idle_patrol_ticks, 6);
+
+        // Tuned tree (cooldown_cycles = 1) deploys summon_a immediately when expired
+        let tuned_tree = untuned_tree.replace("\"cooldown_cycles\": 30", "\"cooldown_cycles\": 1");
+        let tmp_tree = std::env::temp_dir().join("ar-run-tuned-maple-hunter.bt.json");
+        fs::write(&tmp_tree, tuned_tree).unwrap();
+
+        let tuned = run_bt_session(root, &profile, &tmp_tree, &events, 6, 4000, true).unwrap();
+        let _ = fs::remove_file(&tmp_tree);
+
+        assert!(
+            tuned.trajectory_summary.resource_gap_ticks
+                < baseline.trajectory_summary.resource_gap_ticks,
+            "expected tuned cooldown to reduce resource_gap_ticks ({} vs {})",
+            tuned.trajectory_summary.resource_gap_ticks,
+            baseline.trajectory_summary.resource_gap_ticks
+        );
+        assert_eq!(tuned.trajectory_summary.resource_gap_ticks, 0);
+        assert!(tuned
+            .trajectory_summary
+            .node_activations
+            .get("deploy_summon_a")
+            .copied()
+            .unwrap_or(0)
+            > 0);
     }
 }

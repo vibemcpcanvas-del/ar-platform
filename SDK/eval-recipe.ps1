@@ -117,9 +117,9 @@ $tmpMock = Join-Path $env:TEMP ("ar-eval-mock-" + $PID + ".json")
 try {
     $mockStream = @(
         @{ is_foreground = $true; minimap_x = 180 },
-        @{ is_foreground = $true; minimap_x = 500 },
-        @{ is_foreground = $true; minimap_x = 820 },
-        @{ is_foreground = $true; minimap_x = 450 }
+        @{ is_foreground = $true; minimap_x = 500; summon_a_expired = $true },
+        @{ is_foreground = $true; minimap_x = 820; summon_a_expired = $true },
+        @{ is_foreground = $true; minimap_x = 450; summon_b_expired = $true }
     ) | ConvertTo-Json -Compress
     Set-Content -Path $tmpMock -Value $mockStream -Encoding UTF8 -NoNewline
 
@@ -137,17 +137,60 @@ finally {
 $executionStatus = if ($probeExecOk -and ($null -ne $loopRes)) { "PASS" } else { "FAIL" }
 $goalStatus = if ($schemaLintOk -and $fixtureOk -and $dryRunOk) { "PASS" } else { "FAIL" }
 
+$traj = if ($null -ne $loopRes -and $null -ne $loopRes.PSObject.Properties["trajectory_summary"]) {
+    $loopRes.trajectory_summary
+} else {
+    [ordered]@{
+        node_activations     = @{}
+        preemptions          = 0
+        resource_gap_ticks   = 0
+        idle_patrol_ticks    = 0
+        max_preemption_ticks = 0
+    }
+}
+
+$gapTicks = [double]($traj.resource_gap_ticks)
+$idleTicks = [double]($traj.idle_patrol_ticks)
+$preemptLat = [double]($traj.max_preemption_ticks)
+$p2Retries = if ($null -ne $loopRes) { [double]($loopRes.p2_retries) } else { 0.0 }
+
+if ($goalStatus -eq "PASS") {
+    $rawFitness = 100.0 - (5.0 * $gapTicks) - (1.0 * $idleTicks) - (3.0 * [math]::Max(0.0, $preemptLat - 3.0)) - (5.0 * $p2Retries)
+    $fitnessScore = [math]::Round([math]::Max(0.0, [math]::Min(100.0, $rawFitness)), 2)
+} else {
+    $rawFitness = (50.0 * $hitRate) - (50.0 * $falsePositive)
+    $fitnessScore = [math]::Round([math]::Max(0.0, [math]::Min(59.99, $rawFitness)), 2)
+}
+
+$bottleneckHint = if (-not $schemaLintOk) {
+    "Schema or ar-lint failure; fix sequence ops or schema fields first."
+} elseif (-not $fixtureOk) {
+    "Held-out PNG fixture regression (hit_rate=$hitRate, false_positive=$falsePositive); recalibrate ROI/thresholds."
+} elseif (-not $dryRunOk) {
+    "Dry-run BT execution failed or min_dwell_ms < 35ms; check safety guards and dwell timing."
+} elseif ($traj.resource_gap_ticks -gt 0) {
+    "resource_gap_ticks=$($traj.resource_gap_ticks): expired resource/summon unaddressed; lower Cooldown.cooldown_cycles or raise deploy priority."
+} elseif ($traj.max_preemption_ticks -gt 3) {
+    "max_preemption_ticks=$($traj.max_preemption_ticks): preemption latency > 3 ticks; move safety guards higher in ReactiveSequence."
+} elseif ($traj.idle_patrol_ticks -gt 0 -and $gapTicks -gt 0) {
+    "idle_patrol_ticks=$($traj.idle_patrol_ticks): excessive idle patrol while resources expired."
+} else {
+    "none (optimal within dry-run budget)"
+}
+
 $report = [ordered]@{
-    schema_version   = "ar-eval-recipe.v1"
-    recipe           = $Name
-    execution_status = $executionStatus
-    goal_status      = $goalStatus
-    schema_lint      = [ordered]@{
+    schema_version     = "ar-eval-recipe.v1"
+    recipe             = $Name
+    execution_status   = $executionStatus
+    goal_status        = $goalStatus
+    fitness_score      = $fitnessScore
+    bottleneck_hint    = $bottleneckHint
+    schema_lint        = [ordered]@{
         passed = $lintPassed
         total  = $seqFiles.Count
         ok     = $schemaLintOk
     }
-    probe_fixtures   = [ordered]@{
+    probe_fixtures     = [ordered]@{
         positive_total  = $posTotal
         positive_hits   = $posHits
         negative_total  = $negTotal
@@ -156,12 +199,13 @@ $report = [ordered]@{
         false_positive  = $falsePositive
         ok              = $fixtureOk
     }
-    dry_run_loop     = [ordered]@{
+    dry_run_loop       = [ordered]@{
         cycles_executed = $loopRes.cycles_executed
         min_dwell_ms    = $loopRes.min_dwell_ms
         state           = $loopRes.state
         ok              = $dryRunOk
     }
+    trajectory_summary = $traj
 }
 
 if ($emitJson) {
