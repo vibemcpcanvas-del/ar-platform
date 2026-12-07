@@ -173,9 +173,14 @@ def check_immutable_evaluators(root: Path, findings: list[dict]) -> None:
             expected[m.group(2).strip().replace("\\", "/")] = m.group(1).lower()
 
     protected = [
+        "docs/ADR-001-orchestration-and-recipe-factory.md",
         "SDK/eval-recipe.ps1",
-        "fixtures/local-test-loop/cases.json",
     ]
+    for p in sorted((root / "contracts").glob("*.schema.json")):
+        protected.append(p.relative_to(root).as_posix())
+    if (root / "fixtures").is_dir():
+        for p in sorted((root / "fixtures").glob("*/cases.json")):
+            protected.append(p.relative_to(root).as_posix())
     for rel in protected:
         target = root / rel
         if not target.is_file():
@@ -203,8 +208,29 @@ def check_immutable_evaluators(root: Path, findings: list[dict]) -> None:
                 "error",
                 "immutable_evaluator_tamper",
                 f"SHA-256 mismatch for protected `{rel}` (expected {expected[rel]}, got {actual_sha}).",
-                f"Revert unauthorized edits to `{rel}` (evaluator/fixture modification is prohibited by ADR-001).",
+                f"Revert unauthorized edits to `{rel}` (evaluator/fixture/ADR-001 modification is prohibited).",
             )
+
+
+def check_ar_run_isolation_fitness(root: Path, findings: list[dict]) -> None:
+    ar_run_dir = root / "src/ar-run"
+    if not ar_run_dir.is_dir():
+        return
+    forbidden = ("reqwest", "ureq", "hyper", "ar-vlm-compiler", "ar_vlm_compiler")
+    targets = [ar_run_dir / "Cargo.toml"] + sorted((ar_run_dir / "src").glob("*.rs"))
+    for path in targets:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace").lower()
+        for token in forbidden:
+            if token in text:
+                add_finding(
+                    findings,
+                    "error",
+                    "ar_run_vlm_http_isolation",
+                    f"Forbidden HTTP/VLM dependency reference `{token}` found in {path.relative_to(root)}.",
+                    "Remove all HTTP clients and ar-vlm-compiler references from `src/ar-run` (ADR-001/ADR-002 invariant).",
+                )
 
 
 def check_git_diff(root: Path, findings: list[dict]) -> None:
@@ -252,6 +278,7 @@ def main() -> int:
     check_marketplace_and_plugins(root, findings)
     check_build_log_evidence(root, findings)
     check_immutable_evaluators(root, findings)
+    check_ar_run_isolation_fitness(root, findings)
     check_git_diff(root, findings)
 
     errors = [f for f in findings if f["level"] == "error"]

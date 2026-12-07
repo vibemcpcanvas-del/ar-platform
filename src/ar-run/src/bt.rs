@@ -1,7 +1,11 @@
 use crate::hsm::{new_session_fsm, SessionEvent, State as HsmState};
+use crate::ports::{
+    ActuatorPort, ArProbeCaptureAdapter, Blackboard, DomainSensorPack, DryRunActuator,
+    EventStreamSensorPack, KmdfDriverKernelActuator, MockCapturePort, ScreenCapturePort,
+};
 use ar_humanizer::core::{humanize_sequence, HumanizeConfig, DEFAULT_MIN_SPAN};
 use ar_lint::lint_sequence_json;
-use ar_posix::{ArPosixKernel, DryRunRecordingKernel, PosixOp};
+use ar_posix::PosixOp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -143,7 +147,7 @@ pub struct SensorProfileSimple {
     pub thresholds: serde_json::Value,
 }
 
-pub struct BtEvalContext {
+pub struct BtEvalContext<'a> {
     pub cycle: usize,
     pub event: SensorEvent,
     pub modal_streak: u32,
@@ -157,13 +161,13 @@ pub struct BtEvalContext {
     pub cooldown_last_cycle: HashMap<String, usize>,
     pub executed_blocks: Vec<String>,
     pub min_dwell_observed: u32,
-    pub dry_kernel: DryRunRecordingKernel,
+    pub actuator: &'a mut dyn ActuatorPort,
     pub base_seed: u64,
     pub sequence_dir: std::path::PathBuf,
     pub failed_guard: Option<ConditionCheck>,
 }
 
-impl BtEvalContext {
+impl<'a> BtEvalContext<'a> {
     fn check_condition(&self, check: ConditionCheck) -> bool {
         match check {
             ConditionCheck::IsForeground => self.event.is_foreground,
@@ -209,10 +213,7 @@ impl BtEvalContext {
         }
         self.min_dwell_observed = self.min_dwell_observed.min(block_min_dwell);
 
-        let resp = self.dry_kernel.arm_sequence(&lint_out.sequence);
-        if !resp.ok {
-            return Err(format!("DryRunRecordingKernel failed: {:?}", resp.hint));
-        }
+        let _state = self.actuator.arm_and_execute(&lint_out.sequence)?;
         self.executed_blocks.push(block_file.to_string());
         Ok(block_min_dwell)
     }
@@ -284,6 +285,49 @@ pub fn run_bt_session(
     base_seed: u64,
     dry_run: bool,
 ) -> Result<BtRunReport, String> {
+    let mut capture: Box<dyn ScreenCapturePort> = if events.is_empty() {
+        Box::new(ArProbeCaptureAdapter::default())
+    } else {
+        Box::new(MockCapturePort::new(vec![]))
+    };
+    let mut actuator: Box<dyn ActuatorPort> = if dry_run {
+        Box::new(DryRunActuator::default())
+    } else {
+        Box::new(KmdfDriverKernelActuator)
+    };
+    let mut sensor_pack: Box<dyn DomainSensorPack> = if events.is_empty() {
+        Box::new(crate::ports::ProfileRoiSensorPack)
+    } else {
+        Box::new(EventStreamSensorPack::new(events.to_vec()))
+    };
+
+    run_bt_session_with_ports(
+        platform_root,
+        profile_path,
+        tree_path,
+        0x1000,
+        capture.as_mut(),
+        actuator.as_mut(),
+        sensor_pack.as_mut(),
+        max_cycles,
+        base_seed,
+        dry_run,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_bt_session_with_ports(
+    platform_root: &Path,
+    profile_path: &Path,
+    tree_path: &Path,
+    hwnd: u64,
+    capture: &mut dyn ScreenCapturePort,
+    actuator: &mut dyn ActuatorPort,
+    sensor_pack: &mut dyn DomainSensorPack,
+    max_cycles: usize,
+    base_seed: u64,
+    dry_run: bool,
+) -> Result<BtRunReport, String> {
     let profile_raw = fs::read_to_string(profile_path)
         .map_err(|e| format!("failed to read profile `{}`: {e}", profile_path.display()))?;
     let profile: SensorProfileSimple =
@@ -322,22 +366,10 @@ pub fn run_bt_session(
     fsm.handle(&SessionEvent::Arm);
     fsm.handle(&SessionEvent::Start);
 
+    let mut bb = Blackboard::default();
     let mut ctx = BtEvalContext {
         cycle: 0,
-        event: events.first().cloned().unwrap_or(SensorEvent {
-            is_foreground: true,
-            resolution_changed: false,
-            dpi_changed: false,
-            esc_abort: false,
-            modal_detected: false,
-            rune_detected: false,
-            threat_detected: false,
-            coord_unchanged: false,
-            minimap_x: 500,
-            target_x: None,
-            skill_due: false,
-            quickslot_changed: true,
-        }),
+        event: bb.event.clone(),
         modal_streak: 0,
         p1_streak: 0,
         stuck_streak: 0,
@@ -349,7 +381,7 @@ pub fn run_bt_session(
         cooldown_last_cycle: HashMap::new(),
         executed_blocks: Vec::new(),
         min_dwell_observed: u32::MAX,
-        dry_kernel: DryRunRecordingKernel::default(),
+        actuator,
         base_seed,
         sequence_dir: platform_root.join(&tree.sequence_dir),
         failed_guard: None,
@@ -362,11 +394,9 @@ pub fn run_bt_session(
     let mut cycles_executed = 0usize;
 
     for cycle in 1..=max_cycles {
-        let ev = events
-            .get(cycle - 1)
-            .or_else(|| events.last())
-            .cloned()
-            .unwrap_or_else(|| ctx.event.clone());
+        let frame = capture.capture_client_frame(hwnd)?;
+        sensor_pack.sense(&frame, &profile, &mut bb)?;
+        let ev = bb.event.clone();
 
         ctx.cycle = cycle;
         ctx.event = ev.clone();
@@ -563,6 +593,7 @@ mod tests {
             ],
         };
 
+        let mut actuator = DryRunActuator::default();
         let mut ctx = BtEvalContext {
             cycle: 1,
             event: SensorEvent {
@@ -590,7 +621,7 @@ mod tests {
             cooldown_last_cycle: HashMap::new(),
             executed_blocks: Vec::new(),
             min_dwell_observed: u32::MAX,
-            dry_kernel: DryRunRecordingKernel::default(),
+            actuator: &mut actuator,
             base_seed: 1,
             sequence_dir: std::path::PathBuf::from("."),
             failed_guard: None,
@@ -599,5 +630,66 @@ mod tests {
         let res = tick_bt_node(&tree, &mut ctx).unwrap();
         assert_eq!(res, BtStatus::Failure);
         assert_eq!(ctx.failed_guard, Some(ConditionCheck::NoRune3ticks));
+    }
+
+    #[test]
+    fn port_traits_decouple_bt_loop_with_mock_capture_and_custom_sensor_pack() {
+        use crate::ports::CapturedFrame;
+
+        struct CustomRuneSensorPack {
+            ticks: usize,
+        }
+
+        impl DomainSensorPack for CustomRuneSensorPack {
+            fn sense(
+                &mut self,
+                frame: &CapturedFrame,
+                _profile: &SensorProfileSimple,
+                bb: &mut Blackboard,
+            ) -> Result<(), String> {
+                self.ticks += 1;
+                bb.event.is_foreground = frame.is_foreground;
+                bb.event.rune_detected = self.ticks >= 2;
+                bb.event.skill_due = self.ticks == 4;
+                Ok(())
+            }
+        }
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let profile = root.join("contracts/profiles/local-test-loop.profile.json");
+        let tree = root.join("contracts/profiles/local-test-loop.bt.json");
+
+        let mut capture = MockCapturePort::new(vec![CapturedFrame {
+            width: 400,
+            height: 300,
+            is_foreground: true,
+            bgra: vec![0x10u8; 400 * 300 * 4],
+        }]);
+        let mut actuator = DryRunActuator::default();
+        let mut sensor_pack = CustomRuneSensorPack { ticks: 0 };
+
+        let report = run_bt_session_with_ports(
+            root,
+            &profile,
+            &tree,
+            0x1234,
+            &mut capture,
+            &mut actuator,
+            &mut sensor_pack,
+            5,
+            900,
+            true,
+        )
+        .unwrap();
+
+        assert_eq!(report.state, "HITL_PAUSE");
+        assert_eq!(report.halted_tier.as_deref(), Some("P1"));
+        assert!(report.preempted_p3);
+        assert_eq!(report.cycles_executed, 4);
+        assert_eq!(actuator.kernel.recorded_sequences().len(), 3);
     }
 }

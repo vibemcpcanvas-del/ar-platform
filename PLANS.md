@@ -27,3 +27,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 8. **Phase 06B — Resident Rust `statig` HSM + `ReactiveSequence` Behavior Tree (`ar-run`)** (`harness/build/phase-06b-resident-rust-bt-engine.md`)
    - Objective: Expose `lib.rs` in core crates, implement `statig` HSM (`Idle`, `ActiveSession`, `AbortedS9`) + `ReactiveSequence` Behavior Tree (`contracts/ar-recipe-bt.v1.schema.json`) + 4-tier capture fallback & `LogicalToPhysicalPointForPerMonitorDPI`, retire `recipes/lib/RecipeCore.ps1`, and verify 8/8 catalog + soak + `eval-recipe.ps1` + `verify-recipe-fsm.ps1`.
    - Status: `Complete`
+9. **Phase 06C — `ADR-002` & `ROADMAP.md`, `ar-run` 3-Port Trait Boundaries & CI Fitness Guards** (`harness/build/phase-06c-port-traits-and-adr-guards.md`)
+   - Objective: Lock `ADR-002` and `ROADMAP.md`, separate `ScreenCapturePort`/`ActuatorPort`/`DomainSensorPack` in `ar-run/src/ports.rs`, refactor `bt.rs` to use trait boundaries, enforce `ADR-001` SHA-256 & zero-HTTP/VLM fitness guards in `verify_workspace.py`, and verify all gates.
+   - Status: `Complete`

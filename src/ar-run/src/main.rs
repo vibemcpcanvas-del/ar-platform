@@ -1,5 +1,6 @@
 mod bt;
 mod hsm;
+mod ports;
 
 use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel, PosixErrno};
 use bt::{run_bt_session, SensorEvent};

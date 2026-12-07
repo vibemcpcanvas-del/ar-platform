@@ -14,6 +14,7 @@ Source of truth for observed implementation progress and verification evidence. 
 | Phase 05 — 3-Layer Declarative Recipe Engine & FSM Regression | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `SDK/verify-recipe-fsm.ps1 --json` all_ok=true (5/5 scenarios + roi_calibration PASS); 4 atomic blocks `ar-lint.exe` PASS; `cargo test --workspace` 71 passed / 0 warnings; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 | Phase 06A — ADR-001 Baseline, `probe-frame`, `save_on_error` & Immutable Evaluator | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 73 passed / 0 warnings (`ar-probe`: 8, `ar-run`: 5); `cargo build --release --workspace` 0 warnings; `ar-probe` sha256=`cb91ed9e7d4ab9df16f14e1442a943f2eb214c20a91c011aa31afab17f2054fa`, `ar-run` sha256=`1950b210bc8baef02fff1a2ca1f50756204fe6573ea65e57d9604cc07f3e58a8`; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/eval-recipe.ps1 -Name local-test-loop --json` execution_status=PASS / goal_status=PASS (hit_rate=1, false_positive=0); `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
 | Phase 06B — Resident Rust `statig` HSM + `ReactiveSequence` BT (`ar-run`) | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 76 passed / 0 warnings (`ar-probe`: 9, `ar-run`: 7); `cargo build --release --workspace` 0 warnings; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/verify-soak.ps1 -Json` all_ok=true (gdi_delta=-1, mem_delta_mb=-0.3203, 100/100 cycles); `SDK/verify-recipe-fsm.ps1 --json` all_ok=true (5/5 PASS); `SDK/eval-recipe.ps1 -Name local-test-loop --json` execution_status=PASS / goal_status=PASS; `verify_workspace.py --strict --json` ok=true; `git diff --check` exit 0 | None |
+| Phase 06C — `ADR-002`, `ROADMAP.md`, 3-Port Traits & ADR Fitness Guards | `Complete` | `main` | 2026-12-07 | 2026-12-07 | `cargo test --workspace` 78 passed / 0 warnings (`ar-run`: 9 incl. 3-port mocking); `cargo build --release --workspace` 0 warnings; `ar-run` sha256=`4ba2ff1d2ec66ef5f1cfd2c5d81c7dd13cf3e0f6a5bff8ab835fbe9fb7796277`; `SDK/catalog.ps1 --json` all_ok=true (8/8 PASS); `SDK/verify-recipe-fsm.ps1 --json` all_ok=true (5/5 PASS); `SDK/eval-recipe.ps1 -Name local-test-loop --json` execution_status=PASS / goal_status=PASS; `verify_workspace.py --strict --json` ok=true (ADR-001/schema/VLM-isolation guards); `git diff --check` exit 0 | None |
 
 ## Activity Log
 
@@ -77,4 +78,12 @@ Source of truth for observed implementation progress and verification evidence. 
   - `SDK/catalog.ps1 --json` -> `all_ok: true` (8/8 PASS)
   - `SDK/verify-soak.ps1 -Json` -> `all_ok: true` (`gdi_delta: -1`, `mem_delta_mb: -0.3203`, `100/100` cycles, `3/3` fault injections)
   - `SDK/verify-recipe-fsm.ps1 --json` -> `all_ok: true` (`5/5` scenarios + `roi_calibration` PASS)
+  - `SDK/eval-recipe.ps1 -Name "local-test-loop" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`
+
+- **2026-12-07 (Phase 06C):** Created `docs/ADR-002-target-boundaries-and-rule-of-three.md` & `docs/ROADMAP.md` (referenced in `AGENTS.md` <100 lines & `GEMINI.md`, without modifying `ADR-001`), separated `ScreenCapturePort`/`ActuatorPort`/`DomainSensorPack` in `src/ar-run/src/ports.rs`, refactored `src/ar-run/src/bt.rs` to execute strictly through trait boundaries, and added `ADR-001` SHA-256 immutability + `ar-run` zero-HTTP/zero-VLM static guards to `scripts/verify_workspace.py`.
+- **2026-12-07 (Phase 06C Verification):**
+  - `RUSTFLAGS="-D warnings" cargo test --workspace` -> 78 passed, 0 failed, 0 warnings (`ar-run`: 9)
+  - `RUSTFLAGS="-D warnings" cargo build --release --workspace` -> exit 0, 0 warnings
+  - `SDK/catalog.ps1 --json` -> `all_ok: true` (8/8 PASS)
+  - `SDK/verify-recipe-fsm.ps1 --json` -> `all_ok: true` (5/5 PASS)
   - `SDK/eval-recipe.ps1 -Name "local-test-loop" --json` -> `execution_status: "PASS"`, `goal_status: "PASS"`
