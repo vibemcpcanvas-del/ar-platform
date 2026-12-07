@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adaptive-runner.local/contracts/ar-record.v1.schema.json",
+  "title": "ArRecordV1",
+  "description": "Fail-Closed Record-and-Compile demonstration trajectory compiler contract under ar-posix.v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/RecordCompileOutput" },
+    { "$ref": "#/$defs/RecordContractOutput" },
+    { "$ref": "#/$defs/RecordErrorOutput" }
+  ],
+  "$defs": {
+    "RecordCompileOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "recording_id",
+        "blocks_written",
+        "dwell_clamped_count",
+        "min_dwell_ms",
+        "block_durations_ms",
+        "tree_file",
+        "block_files"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "compile" },
+        "recording_id": { "type": "string", "minLength": 1 },
+        "blocks_written": { "type": "integer", "minimum": 1 },
+        "dwell_clamped_count": { "type": "integer", "minimum": 0 },
+        "min_dwell_ms": { "type": "integer", "minimum": 35 },
+        "block_durations_ms": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 }
+        },
+        "tree_file": { "type": "string", "minLength": 1 },
+        "block_files": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "RecordContractOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "ok",
+        "command",
+        "tool",
+        "tool_version",
+        "contract_path",
+        "schema_sha256",
+        "schema"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": true },
+        "command": { "type": "string", "const": "contract" },
+        "tool": { "type": "string", "const": "ar-record" },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "contract_path": { "type": "string", "const": "contracts/ar-record.v1.schema.json" },
+        "schema_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "schema": { "type": "object" }
+      }
+    },
+    "RecordErrorOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ok", "errno", "error"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "ar-posix.v1" },
+        "ok": { "type": "boolean", "const": false },
+        "errno": { "type": "integer" },
+        "error": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

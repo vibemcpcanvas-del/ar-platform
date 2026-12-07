@@ -17,7 +17,8 @@ $targetProcesses = @(
     "ar-lint",
     "ar-drvctl",
     "ar-humanizer",
-    "ar-run"
+    "ar-run",
+    "ar-record"
 )
 
 $running = Get-Process -Name $targetProcesses -ErrorAction SilentlyContinue | Select-Object -ExpandProperty ProcessName -Unique
@@ -69,6 +70,7 @@ $binaries = @(
     "ar-humanizer.exe",
     "ar-lint.exe",
     "ar-probe.exe",
+    "ar-record.exe",
     "ar-run.exe",
     "ar-sh.exe",
     "ar-vlm-compiler.exe"

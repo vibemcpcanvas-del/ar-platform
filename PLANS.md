@@ -36,3 +36,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 11. **Phase 07B — Trajectory-Driven Autonomous `Optimize-Loop` & Held-Out Rollback** (`harness/build/phase-07b-trajectory-optimize-loop.md`)
     - Objective: Extend `ar-run` `bt` output with `trajectory_summary`, add `fitness_score` + `bottleneck_hint` to `SDK/eval-recipe.ps1` (preserving strict `goal_status` gates), mirror `Optimize-Loop` protocol into `recipe-author` skills, demonstrate `targets/maple-hunter` optimization dry-run, and verify all gates.
     - Status: `Complete`
+12. **Phase 08 — `Record-and-Compile` (`ar-record`) Demonstration Trajectory Compiler** (`harness/build/phase-08-record-and-compile.md`)
+    - Objective: Implement `src/ar-record` (`ar-posix` + `ar-humanizer` + `ar-lint`, zero HTTP/VLM), compile synthetic demo recordings into `>= 35ms` dwell-normalized 2–4s `ActionSequenceV1` blocks + `ar-recipe-bt.v1` `ReactiveSequence` subtree, register schema/manifest/deploy/9-tool `catalog.ps1` & `sync-origin.ps1`, and verify E2E with 8s `maple-hunter` demo recording.
+    - Status: `Complete`

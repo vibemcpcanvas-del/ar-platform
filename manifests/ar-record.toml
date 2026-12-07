@@ -1,0 +1,28 @@
+name = "ar-record"
+binary = "bin/ar-record.exe"
+role = "Record-and-Compile demonstration trajectory compiler into ar-posix.v1 blocks and ar-recipe-bt.v1 subtree"
+contract = "contracts/ar-record.v1.schema.json"
+
+[io]
+stdin = "none"
+stdout = "ar-posix.v1 JSON (`RecordCompileOutput` | `RecordContractOutput`)"
+stderr = "ar-posix.v1 error JSON (`RecordErrorOutput`)"
+
+[commands.compile]
+args = ["compile", "--input <PATH>", "--out-dir <DIR>"]
+optional_args = ["--tree-id <ID>", "--sequence-dir <REL>", "--seed <U64>", "--min-block-ms <U32>", "--max-block-ms <U32>"]
+stdout_schema = "contracts/ar-record.v1.schema.json#/$defs/RecordCompileOutput"
+
+[commands.contract]
+args = ["--contract"]
+stdout_schema = "contracts/ar-record.v1.schema.json#/$defs/RecordContractOutput"
+
+[constraints]
+kernel_coupling = false
+vlm_coupling = false
+min_dwell_ms = 35
+block_window_ms = "2000..=4000"
+
+[errno]
+ok = 0
+einval = 22

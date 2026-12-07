@@ -115,6 +115,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ar-record"
+version = "0.1.0"
+dependencies = [
+ "ar-humanizer",
+ "ar-lint",
+ "ar-posix",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ar-run"
 version = "0.2.0"
 dependencies = [
