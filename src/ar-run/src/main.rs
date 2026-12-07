@@ -1,9 +1,5 @@
-mod bt;
-mod hsm;
-mod ports;
-
 use ar_posix::{ActionSequenceV1, ArPosixKernel, DryRunRecordingKernel, PosixErrno};
-use bt::{run_bt_session, SensorEvent};
+use ar_run::bt::{run_bt_session, SensorEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::env;

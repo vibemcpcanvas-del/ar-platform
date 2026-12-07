@@ -7,6 +7,7 @@ members = [
     "ar-drvctl",
     "ar-humanizer",
     "ar-run",
+    "targets/maple-hunter",
     "adaptive-runner-v4/src-tauri",
     "ar-vlm-compiler/src-tauri",
 ]

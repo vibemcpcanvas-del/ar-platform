@@ -1,0 +1,48 @@
+{
+  "schema_version": "ar-fixture-cases.v1",
+  "recipe": "maple-hunter",
+  "cases": [
+    {
+      "id": "minimap_marker_present",
+      "image": "minimap_marker_pos.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#FFDC00",
+      "expect_hit": true
+    },
+    {
+      "id": "minimap_marker_absent",
+      "image": "minimap_marker_neg.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#FFDC00",
+      "expect_hit": false
+    },
+    {
+      "id": "summon_active_green",
+      "image": "summon_active_pos.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#28B45A",
+      "expect_hit": true
+    },
+    {
+      "id": "summon_expired_gray",
+      "image": "summon_expired_neg.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#28B45A",
+      "expect_hit": false
+    },
+    {
+      "id": "modal_clear_bg",
+      "image": "modal_clear_pos.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#182030",
+      "expect_hit": true
+    },
+    {
+      "id": "modal_alert_red",
+      "image": "modal_alert_neg.png",
+      "rel_rect": "100,100,200,200",
+      "expected_hex": "#182030",
+      "expect_hit": false
+    }
+  ]
+}

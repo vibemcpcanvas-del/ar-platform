@@ -16,6 +16,12 @@ pub struct Blackboard {
     pub event: SensorEvent,
     pub last_region_sha256: Option<String>,
     pub custom_flags: HashMap<String, bool>,
+    pub at_left_edge: bool,
+    pub at_right_edge: bool,
+    pub summon_a_expired: bool,
+    pub summon_b_expired: bool,
+    pub rune_ready: bool,
+    pub modal_ticks: u32,
 }
 
 impl Default for Blackboard {
@@ -37,6 +43,12 @@ impl Default for Blackboard {
             },
             last_region_sha256: None,
             custom_flags: HashMap::new(),
+            at_left_edge: false,
+            at_right_edge: false,
+            summon_a_expired: false,
+            summon_b_expired: false,
+            rune_ready: false,
+            modal_ticks: 0,
         }
     }
 }

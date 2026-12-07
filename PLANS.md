@@ -30,3 +30,6 @@ Living execution plan (ExecPlan) for phased, human-gated development of `D:\ar-p
 9. **Phase 06C — `ADR-002` & `ROADMAP.md`, `ar-run` 3-Port Trait Boundaries & CI Fitness Guards** (`harness/build/phase-06c-port-traits-and-adr-guards.md`)
    - Objective: Lock `ADR-002` and `ROADMAP.md`, separate `ScreenCapturePort`/`ActuatorPort`/`DomainSensorPack` in `ar-run/src/ports.rs`, refactor `bt.rs` to use trait boundaries, enforce `ADR-001` SHA-256 & zero-HTTP/VLM fitness guards in `verify_workspace.py`, and verify all gates.
    - Status: `Complete`
+10. **Phase 07A — First Production Target (`maple-hunter`) Strongly-Typed `DomainSensorPack` & Data Bundle** (`harness/build/phase-07a-maple-hunter-target-bundle.md`)
+    - Objective: Implement `src/targets/maple-hunter` (`MapleHunterSensorPack` implementing `DomainSensorPack`), create `targets/maple-hunter/` bundle (`profiles/`, `trees/`, `sequences/`, `fixtures/`), extend `SDK/eval-recipe.ps1` and `scripts/verify_workspace.py` for target bundles & VLM-exclusion, and verify all gates.
+    - Status: `Complete`

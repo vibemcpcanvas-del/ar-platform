@@ -181,6 +181,9 @@ def check_immutable_evaluators(root: Path, findings: list[dict]) -> None:
     if (root / "fixtures").is_dir():
         for p in sorted((root / "fixtures").glob("*/cases.json")):
             protected.append(p.relative_to(root).as_posix())
+    if (root / "targets").is_dir():
+        for p in sorted((root / "targets").glob("*/fixtures/cases.json")):
+            protected.append(p.relative_to(root).as_posix())
     for rel in protected:
         target = root / rel
         if not target.is_file():
@@ -213,24 +216,27 @@ def check_immutable_evaluators(root: Path, findings: list[dict]) -> None:
 
 
 def check_ar_run_isolation_fitness(root: Path, findings: list[dict]) -> None:
-    ar_run_dir = root / "src/ar-run"
-    if not ar_run_dir.is_dir():
-        return
     forbidden = ("reqwest", "ureq", "hyper", "ar-vlm-compiler", "ar_vlm_compiler")
-    targets = [ar_run_dir / "Cargo.toml"] + sorted((ar_run_dir / "src").glob("*.rs"))
-    for path in targets:
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace").lower()
-        for token in forbidden:
-            if token in text:
-                add_finding(
-                    findings,
-                    "error",
-                    "ar_run_vlm_http_isolation",
-                    f"Forbidden HTTP/VLM dependency reference `{token}` found in {path.relative_to(root)}.",
-                    "Remove all HTTP clients and ar-vlm-compiler references from `src/ar-run` (ADR-001/ADR-002 invariant).",
-                )
+    crate_dirs = []
+    if (root / "src/ar-run").is_dir():
+        crate_dirs.append(root / "src/ar-run")
+    if (root / "src/targets").is_dir():
+        crate_dirs.extend(sorted(p for p in (root / "src/targets").iterdir() if p.is_dir()))
+    for crate_dir in crate_dirs:
+        targets = [crate_dir / "Cargo.toml"] + sorted((crate_dir / "src").glob("*.rs"))
+        for path in targets:
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace").lower()
+            for token in forbidden:
+                if token in text:
+                    add_finding(
+                        findings,
+                        "error",
+                        "ar_run_vlm_http_isolation",
+                        f"Forbidden HTTP/VLM dependency reference `{token}` found in {path.relative_to(root)}.",
+                        "Remove all HTTP clients and ar-vlm-compiler references from `src/ar-run` and `src/targets/*` (ADR-001/ADR-002 invariant).",
+                    )
 
 
 def check_git_diff(root: Path, findings: list[dict]) -> None:

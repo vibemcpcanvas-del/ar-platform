@@ -15,14 +15,26 @@ $emitJson = $Json.IsPresent -or ($ExtraArgs -contains "--json")
 $arLint = Join-Path $PlatformRoot "bin\ar-lint.exe"
 $arProbe = Join-Path $PlatformRoot "bin\ar-probe.exe"
 $arRun = Join-Path $PlatformRoot "bin\ar-run.exe"
-$profilePath = Join-Path $PlatformRoot "contracts\profiles\$Name.profile.json"
-$fsmPath = Join-Path $PlatformRoot "contracts\profiles\$Name.fsm.json"
-$btPath = Join-Path $PlatformRoot "contracts\profiles\$Name.bt.json"
-$seqDir = Join-Path $PlatformRoot "state\sequences\$Name"
-$fixtureDir = Join-Path $PlatformRoot "fixtures\$Name"
+
+$targetRoot = Join-Path $PlatformRoot "targets\$Name"
+if (Test-Path (Join-Path $targetRoot "profiles\$Name.profile.json")) {
+    $profilePath = Join-Path $targetRoot "profiles\$Name.profile.json"
+    $fsmPath = $null
+    $btPath = Join-Path $targetRoot "trees\$Name.bt.json"
+    $seqDir = Join-Path $targetRoot "sequences"
+    $fixtureDir = Join-Path $targetRoot "fixtures"
+} else {
+    $profilePath = Join-Path $PlatformRoot "contracts\profiles\$Name.profile.json"
+    $fsmPath = Join-Path $PlatformRoot "contracts\profiles\$Name.fsm.json"
+    $btPath = Join-Path $PlatformRoot "contracts\profiles\$Name.bt.json"
+    $seqDir = Join-Path $PlatformRoot "state\sequences\$Name"
+    $fixtureDir = Join-Path $PlatformRoot "fixtures\$Name"
+}
 $casesPath = Join-Path $fixtureDir "cases.json"
 
-foreach ($req in @($arLint, $arProbe, $arRun, $profilePath, $fsmPath, $btPath, $seqDir, $casesPath)) {
+$required = @($arLint, $arProbe, $arRun, $profilePath, $btPath, $seqDir, $casesPath)
+if ($null -ne $fsmPath) { $required += $fsmPath }
+foreach ($req in $required) {
     if (-not (Test-Path $req)) {
         throw "Missing required asset for recipe '$Name': $req"
     }
@@ -48,10 +60,14 @@ function Invoke-EvalNative {
 
 # 1. Schema & static ar-lint gate
 $profile = Get-Content -Path $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-$fsm = Get-Content -Path $fsmPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $bt = Get-Content -Path $btPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$fsmOk = $true
+if ($null -ne $fsmPath) {
+    $fsm = Get-Content -Path $fsmPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $fsmOk = ($fsm.schema_version -eq "ar-recipe-fsm.v1")
+}
 $schemaOk = ($profile.schema_version -eq "ar-sensor-profile.v1") -and
-            ($fsm.schema_version -eq "ar-recipe-fsm.v1") -and
+            $fsmOk -and
             ($bt.schema_version -eq "ar-recipe-bt.v1")
 
 $seqFiles = @(Get-ChildItem -Path $seqDir -Filter "*.json" | Sort-Object Name)

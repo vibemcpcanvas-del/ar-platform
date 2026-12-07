@@ -1,0 +1,67 @@
+{
+  "schema_version": "ar-recipe-bt.v1",
+  "tree_id": "maple-hunter",
+  "sequence_dir": "targets/maple-hunter/sequences",
+  "root": {
+    "type": "reactive_sequence",
+    "name": "maple_hunter_safety_and_rotation",
+    "children": [
+      { "type": "condition", "name": "p0_focus_guard", "check": "is_foreground" },
+      { "type": "condition", "name": "p0_resolution_guard", "check": "resolution_intact" },
+      { "type": "condition", "name": "p0_dpi_guard", "check": "dpi_intact" },
+      { "type": "condition", "name": "p0_modal_guard", "check": "no_modal_2ticks" },
+      { "type": "condition", "name": "p1_rune_guard", "check": "no_rune_3ticks" },
+      {
+        "type": "fallback",
+        "name": "summons_and_patrol",
+        "children": [
+          {
+            "type": "cooldown",
+            "name": "summon_a_cooldown_60s",
+            "cooldown_cycles": 30,
+            "child": {
+              "type": "reactive_sequence",
+              "name": "deploy_summon_a_guarded",
+              "children": [
+                { "type": "condition", "name": "summon_a_coord_guard", "check": "coord_within_tolerance" },
+                { "type": "action_block", "name": "deploy_summon_a", "block_file": "deploy_summon_a.json" }
+              ]
+            }
+          },
+          {
+            "type": "cooldown",
+            "name": "summon_b_cooldown_60s",
+            "cooldown_cycles": 30,
+            "child": {
+              "type": "reactive_sequence",
+              "name": "deploy_summon_b_guarded",
+              "children": [
+                { "type": "condition", "name": "summon_b_coord_guard", "check": "coord_within_tolerance" },
+                { "type": "action_block", "name": "deploy_summon_b", "block_file": "deploy_summon_b.json" }
+              ]
+            }
+          },
+          {
+            "type": "fallback",
+            "name": "patrol_left_right",
+            "children": [
+              {
+                "type": "reactive_sequence",
+                "name": "patrol_left_if_right_bound",
+                "children": [
+                  { "type": "condition", "name": "at_right_bound", "check": "minimap_right_bound" },
+                  { "type": "action_block", "name": "patrol_left", "block_file": "patrol_left.json" }
+                ]
+              },
+              {
+                "type": "action_block",
+                "name": "patrol_right",
+                "block_file": "patrol_right.json"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

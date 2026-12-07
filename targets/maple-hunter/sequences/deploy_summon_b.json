@@ -1,0 +1,13 @@
+{
+  "schema_version": "ar-posix.v1",
+  "id": "maple-hunter-deploy-summon-b",
+  "name": "Deploy Summon B (60s)",
+  "ops": [
+    { "op": "key_up", "make_code": 72 },
+    { "op": "wait_ms", "ms": 45 },
+    { "op": "key_down", "make_code": 31 },
+    { "op": "wait_ms", "ms": 80 },
+    { "op": "key_up", "make_code": 31 },
+    { "op": "wait_ms", "ms": 200 }
+  ]
+}

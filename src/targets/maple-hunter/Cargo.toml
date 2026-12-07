@@ -1,0 +1,12 @@
+[package]
+name = "maple-hunter"
+version = "0.1.0"
+edition = "2021"
+description = "Strongly-typed DomainSensorPack target runner for maple-hunter under ADR-002"
+
+[dependencies]
+ar-posix = { path = "../../ar-posix" }
+ar-run = { path = "../../ar-run" }
+
+[dev-dependencies]
+serde_json = "1"
