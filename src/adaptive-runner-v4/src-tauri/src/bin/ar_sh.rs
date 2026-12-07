@@ -15,6 +15,7 @@ use serde::Serialize;
 enum Command {
     Windows,
     Arm { hwnd: u64 },
+    Exec { hwnd: u64 },
     Status,
     Reset,
 }
@@ -23,6 +24,7 @@ fn main() {
     match parse_command(std::env::args().skip(1)) {
         Ok(Command::Windows) => write_json_line(&windows_response(list_visible_windows(), "S1")),
         Ok(Command::Arm { hwnd }) => write_json_line(&arm_command(hwnd)),
+        Ok(Command::Exec { hwnd }) => write_json_line(&exec_command(hwnd)),
         Ok(Command::Status) => write_json_line(&status_command()),
         Ok(Command::Reset) => write_json_line(&reset_command()),
         Err(response) => write_json_line(&response),
@@ -38,10 +40,20 @@ fn parse_command(args: impl IntoIterator<Item = String>) -> Result<Command, Sysc
         [command, flag, value] if command == "arm" && flag == "--hwnd" => parse_hwnd(value)
             .map(|hwnd| Command::Arm { hwnd })
             .ok_or_else(|| cli_error(PosixErrno::Einval, "S1", "invalid target HWND")),
+        [command, flag, value, exec_flag]
+            if command == "arm" && flag == "--hwnd" && exec_flag == "--execute" =>
+        {
+            parse_hwnd(value)
+                .map(|hwnd| Command::Exec { hwnd })
+                .ok_or_else(|| cli_error(PosixErrno::Einval, "S1", "invalid target HWND"))
+        }
+        [command, flag, value] if command == "exec" && flag == "--hwnd" => parse_hwnd(value)
+            .map(|hwnd| Command::Exec { hwnd })
+            .ok_or_else(|| cli_error(PosixErrno::Einval, "S1", "invalid target HWND")),
         _ => Err(cli_error(
             PosixErrno::Einval,
             "S1",
-            "usage: ar-sh windows|status|reset|arm --hwnd <HWND>",
+            "usage: ar-sh windows|status|reset|arm --hwnd <HWND> [--execute]|exec --hwnd <HWND>",
         )),
     }
 }
@@ -133,6 +145,18 @@ fn arm_command(hwnd: u64) -> SyscallResponse<()> {
         Err(err) => return err,
     };
     with_kernel(Some(hwnd), |kernel| kernel.arm_sequence(&sequence))
+}
+
+fn exec_command(hwnd: u64) -> SyscallResponse<()> {
+    let mut input = String::new();
+    if io::stdin().read_to_string(&mut input).is_err() {
+        return cli_error(PosixErrno::Einval, "S1", "could not read action sequence");
+    }
+    let sequence = match parse_arm_sequence(&input) {
+        Ok(seq) => seq,
+        Err(err) => return err,
+    };
+    with_kernel(Some(hwnd), |kernel| kernel.exec_sequence(&sequence))
 }
 
 fn status_command() -> SyscallResponse<KernelStatus> {
@@ -240,7 +264,171 @@ mod tests {
             parse_command(["arm", "--hwnd", "0x2A"].map(str::to_owned)),
             Ok(Command::Arm { hwnd: 42 })
         ));
+        assert!(matches!(
+            parse_command(["arm", "--hwnd", "0x2A", "--execute"].map(str::to_owned)),
+            Ok(Command::Exec { hwnd: 42 })
+        ));
+        assert!(matches!(
+            parse_command(["exec", "--hwnd", "0x2A"].map(str::to_owned)),
+            Ok(Command::Exec { hwnd: 42 })
+        ));
         assert!(parse_command(["arm", "--hwnd", "0"].map(str::to_owned)).is_err());
+        assert!(parse_command(["exec", "--hwnd", "0"].map(str::to_owned)).is_err());
+    }
+
+    #[test]
+    fn exec_transitions_s1_s7_s8_s7_and_fails_closed_on_efocus() {
+        use adaptive_runner_v4::ar_posix_adapter::WindowProvider;
+        use adaptive_runner_v4::authority_guard::ForegroundWindowProbe;
+        use adaptive_runner_v4::hid_ioctl::{
+            ArKeyPacket, ArMousePacket, DriverError, HidDriverTransport, KernelTrigger, KEY_BREAK,
+        };
+        use adaptive_runner_v4::keyring_store::InMemorySecretVault;
+        use adaptive_runner_v4::motor_executor::{
+            ClientAreaProbe, ImeProbe, ScreenGeometry, ScreenProbe,
+        };
+        use adaptive_runner_v4::motor_rt::ImeCheckOutcome;
+        use adaptive_runner_v4::sequence_store::SequenceStore;
+        use adaptive_runner_v4::state_machine::{AbortReason, UiRect};
+        use adaptive_runner_v4::window_picker::WindowCandidate;
+        use std::sync::Mutex;
+
+        #[derive(Default)]
+        struct MockDriver {
+            armed: Mutex<bool>,
+            keys: Mutex<Vec<ArKeyPacket>>,
+        }
+        impl HidDriverTransport for MockDriver {
+            fn set_armed(&self, armed: bool) -> Result<(), DriverError> {
+                *self.armed.lock().unwrap() = armed;
+                Ok(())
+            }
+            fn get_armed(&self) -> Result<bool, DriverError> {
+                Ok(*self.armed.lock().unwrap())
+            }
+            fn inject_keyboard(&self, packet: ArKeyPacket) -> Result<(), DriverError> {
+                self.keys.lock().unwrap().push(packet);
+                Ok(())
+            }
+            fn inject_mouse(&self, _packet: ArMousePacket) -> Result<(), DriverError> {
+                Ok(())
+            }
+            fn wait_trigger(&self) -> Result<KernelTrigger, DriverError> {
+                Ok(KernelTrigger::EscAbort)
+            }
+            fn cancel_pending_io(&self) {}
+        }
+
+        struct MockWindows;
+        impl WindowProvider for MockWindows {
+            fn visible_windows(&self) -> Vec<WindowCandidate> {
+                vec![WindowCandidate {
+                    hwnd: 0x42,
+                    title: "Test".to_owned(),
+                    exe_path: r"C:\test\test.exe".to_owned(),
+                }]
+            }
+        }
+
+        struct MockFg(u64);
+        impl ForegroundWindowProbe for MockFg {
+            fn foreground_hwnd(&self) -> u64 {
+                self.0
+            }
+        }
+
+        struct MockScreen;
+        impl ScreenProbe for MockScreen {
+            fn snapshot(&self) -> ScreenGeometry {
+                ScreenGeometry {
+                    origin_x: 0,
+                    origin_y: 0,
+                    width: 1920,
+                    height: 1080,
+                    cursor_x: 100,
+                    cursor_y: 100,
+                }
+            }
+        }
+        struct MockClientArea;
+        impl ClientAreaProbe for MockClientArea {
+            fn client_area_screen_rect(&self, _hwnd: u64) -> Result<UiRect, AbortReason> {
+                Ok(UiRect {
+                    left: 0,
+                    top: 0,
+                    right: 800,
+                    bottom: 600,
+                })
+            }
+        }
+        struct MockIme;
+        impl ImeProbe for MockIme {
+            fn query(&self, _hwnd: u64) -> ImeCheckOutcome {
+                ImeCheckOutcome::EnglishReady
+            }
+        }
+
+        let tmp_dir = std::env::temp_dir().join("ar_sh_exec_test_seq");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let seq = ActionSequenceV1 {
+            schema_version: "ar-posix.v1".to_owned(),
+            id: "exec_test".to_owned(),
+            name: "Exec Test".to_owned(),
+            ops: vec![
+                PosixOp::KeyDown { make_code: 30 },
+                PosixOp::WaitMs { ms: 40 },
+                PosixOp::KeyUp { make_code: 30 },
+            ],
+        };
+
+        // 1. Happy path: S1 -> S7 -> S8 -> S7 and disarms driver
+        let drv = Arc::new(MockDriver::default());
+        let mut adapter = ArPosixKernelAdapter::with_components(
+            drv.clone(),
+            Arc::new(InMemorySecretVault::default()),
+            SequenceStore::new(tmp_dir.clone()),
+            Arc::new(MockWindows),
+            Some(0x42),
+        );
+        let ok_resp = adapter.exec_sequence_with_probes(
+            &seq,
+            &MockFg(0x42),
+            &MockScreen,
+            &MockClientArea,
+            &MockIme,
+        );
+        assert!(ok_resp.ok);
+        assert_eq!(ok_resp.state, "S7");
+        assert!(!*drv.armed.lock().unwrap());
+        assert_eq!(drv.keys.lock().unwrap().len(), 2);
+
+        // 2. Non-foreground fail-closed: efocus -> S9, disarmed, residual directional KeyUp sent
+        let drv2 = Arc::new(MockDriver::default());
+        let mut adapter2 = ArPosixKernelAdapter::with_components(
+            drv2.clone(),
+            Arc::new(InMemorySecretVault::default()),
+            SequenceStore::new(tmp_dir.clone()),
+            Arc::new(MockWindows),
+            Some(0x42),
+        );
+        let err_resp = adapter2.exec_sequence_with_probes(
+            &seq,
+            &MockFg(0x999),
+            &MockScreen,
+            &MockClientArea,
+            &MockIme,
+        );
+        assert!(!err_resp.ok);
+        assert_eq!(err_resp.errno, PosixErrno::Efocus);
+        assert_eq!(err_resp.state, "S9");
+        assert!(!*drv2.armed.lock().unwrap());
+        assert!(drv2
+            .keys
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|k| (k.flags & KEY_BREAK) != 0));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 
     #[test]

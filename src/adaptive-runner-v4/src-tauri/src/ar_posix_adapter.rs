@@ -6,12 +6,17 @@ use ar_posix::{
     ActionSequenceV1, ArPosixKernel, KernelStatus, PosixErrno, PosixOp, SyscallResponse, WindowInfo,
 };
 
-use crate::authority_guard::AuthorityGuard;
-use crate::hid_ioctl::{DriverError, HidDriverTransport};
+use crate::authority_guard::{AuthorityGuard, ForegroundWindowProbe, Win32ForegroundProbe};
+use crate::hid_ioctl::{ArKeyPacket, DriverError, HidDriverTransport, KEY_BREAK, KEY_E0};
 use crate::keyring_store::{missing_secret_aliases, os_secret_vault, SecretVault};
+use crate::motor_executor::{
+    execute_sequence, ClientAreaProbe, ImeProbe, LiveImeProbe, ScreenProbe, Win32ClientAreaProbe,
+    Win32ScreenProbe,
+};
 use crate::sequence_store::{SequenceStore, SequenceStoreError};
 use crate::state_machine::{
-    ActionSequence, ActionStep, Event, ImePolicy, LockedTarget, MouseButton, State, StateMachine,
+    AbortReason, ActionSequence, ActionStep, Event, ImePolicy, LockedTarget, MouseButton, State,
+    StateMachine,
 };
 use crate::window_picker::{list_visible_windows, WindowCandidate};
 
@@ -219,6 +224,99 @@ impl ArPosixKernel for ArPosixKernelAdapter {
 }
 
 impl ArPosixKernelAdapter {
+    pub fn exec_sequence(&mut self, sequence: &ActionSequenceV1) -> SyscallResponse<()> {
+        let fg_probe = Win32ForegroundProbe;
+        let screen_probe = Win32ScreenProbe;
+        let client_area_probe = Win32ClientAreaProbe;
+        let ime_probe = LiveImeProbe;
+        self.exec_sequence_with_probes(
+            sequence,
+            &fg_probe,
+            &screen_probe,
+            &client_area_probe,
+            &ime_probe,
+        )
+    }
+
+    pub fn exec_sequence_with_probes(
+        &mut self,
+        sequence: &ActionSequenceV1,
+        fg_probe: &dyn ForegroundWindowProbe,
+        screen_probe: &dyn ScreenProbe,
+        client_area_probe: &dyn ClientAreaProbe,
+        ime_probe: &dyn ImeProbe,
+    ) -> SyscallResponse<()> {
+        let arm_resp = self.arm_sequence(sequence);
+        if !arm_resp.ok {
+            return arm_resp;
+        }
+
+        if let Err(reason) = self.guard.verify_active(fg_probe) {
+            return self.abort_exec_to_s9(reason);
+        }
+
+        if self
+            .fsm
+            .apply(Event::EvCapsLockDown {
+                foreground_matches_target: true,
+                decrypted_secret: None,
+            })
+            .is_err()
+        {
+            return self.abort_exec_to_s9(AbortReason::FocusLost);
+        }
+
+        let Some(action_seq) = self.fsm.sequence().cloned() else {
+            return self.abort_exec_to_s9(AbortReason::IoctlFailure);
+        };
+
+        let seed_bits = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(4000, |d| d.as_nanos() as u64);
+
+        match execute_sequence(
+            &action_seq,
+            seed_bits,
+            &*self.driver,
+            &self.guard,
+            fg_probe,
+            screen_probe,
+            client_area_probe,
+            ime_probe,
+            &*self.vault,
+        ) {
+            Ok(()) => {
+                let _ = self.fsm.apply(Event::EvSequenceDone);
+                let _ = self.driver.set_armed(false);
+                self.guard.clear_target();
+                SyscallResponse::ok("S7", None)
+            }
+            Err(reason) => self.abort_exec_to_s9(reason),
+        }
+    }
+
+    fn abort_exec_to_s9(&mut self, reason: AbortReason) -> SyscallResponse<()> {
+        for make_code in [75u16, 77, 72, 80] {
+            let _ = self.driver.inject_keyboard(ArKeyPacket {
+                make_code,
+                flags: KEY_BREAK | KEY_E0,
+            });
+        }
+        let _ = self.fsm.apply(Event::EvEmergencyAbort { reason });
+        let _ = self.driver.set_armed(false);
+        self.guard.clear_target();
+        let (errno, hint) = match reason {
+            AbortReason::FocusLost => (PosixErrno::Efocus, "target window lost focus"),
+            AbortReason::PhysicalEscAbort => (PosixErrno::Eintr, "aborted by physical ESC key"),
+            AbortReason::IoctlFailure | AbortReason::DriverConnectFailed => {
+                (PosixErrno::Enodev, "kernel IOCTL injection failed")
+            }
+            AbortReason::NonAdminPrivilege => (PosixErrno::Eacces, "insufficient privilege"),
+            AbortReason::ImeBlocked => (PosixErrno::Efocus, "IME check blocked"),
+        };
+        SyscallResponse::err(errno, "S9", Some(hint.to_owned()))
+    }
+
     fn reset_local_state(&mut self) {
         let mut fsm = StateMachine::new();
         let _ = fsm.apply(Event::EvBootCheck {

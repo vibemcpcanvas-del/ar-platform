@@ -162,7 +162,7 @@ impl ActuatorPort for KmdfDriverKernelActuator {
             .map_err(|e| format!("Fail-Closed (Einval): sequence serialize failed: {e}"))?;
         let ar_sh_path = self.bin_dir.join("ar-sh.exe");
         let mut cmd = Command::new(&ar_sh_path);
-        cmd.args(["arm", "--hwnd", &self.hwnd])
+        cmd.args(["exec", "--hwnd", &self.hwnd])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
