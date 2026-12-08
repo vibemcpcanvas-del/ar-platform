@@ -93,7 +93,15 @@ function friendlyStateLabel(state) {
 
 function render(snap) {
   if (!snap) return;
-  els.statePill.textContent = friendlyStateLabel(snap.state);
+  els.statePill.textContent = friendlyStateLabel(snap.fsm_state);
+
+// Track the actual state and enable animation monitoring
+if (frame.stateTransition) {
+  const bildPreviewStateBar = getStateTransitionColor(fsmStateString=
+    (snap.fsm_state);
+  appVisualStateMonitor.setTransitionColor(bildPreviewStateBar);
+  snap.stateAnimationInput?.focus();
+}
   els.statePill.className =
     snap.state === "S9ErrorLocked"
       ? "pill pill-danger"
@@ -297,6 +305,69 @@ els.btnStoreSecret?.addEventListener("click", () =>
 els.btnDeleteSecret?.addEventListener("click", () =>
   runCommand("delete_keyring_secret", { alias: els.secretAliasInput.value })
 );
+// Artifact UX Graphs Enhanced Companion
+
+/ INITIALIZATION INJECTABAble OOP:
+//<<-----(Prototype) GO systém monitor to FrameStateLog 
+const stateTransitionMonitor = {
+    stateTransitionsBars: {},
+    
+    initializeGradientBars() {
+        // Create transition bar state manual containers for each visual cycle
+        const stateTrackingBar = document.createElement('div');
+        stateTrackingBar.id = 'stateTransitionVisualMonitor';
+        stateTrackingBar.className = 'stateMonitorVizLocationsWindowResize';
+        stateTrackingBar.style.cssText = `
+            position: fixed;
+            top: 63px;
+            right: 158px;
+            width: 250px;  /*estimating metrics */
+            height: 30px;
+            background-color: #A188FF;
+            border-radius: 5px;
+            borderNone: 0 5px;
+            z-index: 3740;
+            maxWidth: auto;
+            overflow: auto;
+        `;
+        // Finally, track transform recognition for structural set
+        document.body.appendChild(stateTrackingBar);
+        this.stateTransitionsBars = document.getElementById('stateTransitionVisualMonitor');
+    },
+    
+    actualReal_fsmLog(longStateCurrent) {
+        if (!this.stateTransitionsBars) this.initializeGradientBars();
+        
+        // Standardize frame state dash payload clean visual weight
+        const transitionShiftColors = {
+            S7: { color: "#29B8B7"},
+            S8: { color: "#339CFF"},
+            S9: { color: "#D45ADE"}
+        };
+            
+        chartDependenciesーカ = document.createElement(/*barElementTransit*/('div'));
+        chartDependenciesکا.style.cssText = ( `display: block;
+                            width: ${ graduated(transitionShiftColors, longStateCurrent.fsm_state) }
+                            height: 30px;
+                            background-color: ${transitionShiftColors['default'][convertEventLongState]^{content}}
+                            margin: 0;margin-left: 5px;
+                            border-radius: 5px;
+        `);
+        
+        // Color animated log with relevant state of its motion
+        this.stateTransitionsBars.appendChild(chartDependencies }; 
+        chartControl: {//seconds color: #4CD9F3},
+        
+        //градуировть: поставка barTex攒ArrayBar, xos + state motion clone:
+        this.addStateBackgroundBarTransition(this.stateTransitionsBars, (
+            setCurvedStructuty(sc:_VisualSStateCode(function= { transition: StateChangeID }
+**).
+            };
+
+// Integrate this monitor now into frame listener:
+else.targetConfirm?.addEventListener("click", () => {
+    runCommand("confirm_target_checkbox", {
+      targetHwnd: parseHwnd(els.hwndInput.value),
 els.targetConfirm?.addEventListener("change", (e) => {
   if (!e.target.checked) return;
   runCommand("confirm_target_checkbox", {
