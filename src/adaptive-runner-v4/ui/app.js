@@ -9,6 +9,14 @@ const els = {
   uipiBadge: document.getElementById("uipi-badge"),
   kernelBadge: document.getElementById("kernel-badge"),
   armedBadge: document.getElementById("armed-badge"),
+  statusBanner: document.getElementById("status-banner"),
+  lockAlert: document.getElementById("lock-alert"),
+  errorText: document.getElementById("error-text"),
+  btnUnlock: document.getElementById("btn-unlock"),
+  windowSelect: document.getElementById("window-select"),
+  btnRefreshWindows: document.getElementById("btn-refresh-windows"),
+  btnLockTarget: document.getElementById("btn-lock-target"),
+  lockedTargetLabel: document.getElementById("locked-target-label"),
   btProfileInput: document.getElementById("bt-profile-input"),
   btTreeInput: document.getElementById("bt-tree-input"),
   btnBtSave: document.getElementById("btn-bt-save"),
@@ -21,7 +29,7 @@ const els = {
   telXy: document.getElementById("tel-xy"),
   telGuards: document.getElementById("tel-guards"),
   telDriftLog: document.getElementById("tel-drift-log"),
-  statusBanner: document.getElementById("status-banner"),
+  // Developer drawer controls
   quickSeqSelect: document.getElementById("quick-seq-select"),
   quickWinSelect: document.getElementById("quick-win-select"),
   btnQuickRefresh: document.getElementById("btn-quick-refresh"),
@@ -37,20 +45,17 @@ const els = {
   secretValueInput: document.getElementById("secret-value-input"),
   btnStoreSecret: document.getElementById("btn-store-secret"),
   btnDeleteSecret: document.getElementById("btn-delete-secret"),
-  windowSelect: document.getElementById("window-select"),
-  btnRefreshWindows: document.getElementById("btn-refresh-windows"),
   hwndInput: document.getElementById("hwnd-input"),
   exeInput: document.getElementById("exe-input"),
   targetConfirm: document.getElementById("target-confirm"),
-  errorText: document.getElementById("error-text"),
   btnAiMap: document.getElementById("btn-ai-map"),
   btnReject: document.getElementById("btn-reject"),
   btnApprove: document.getElementById("btn-approve"),
   btnSave: document.getElementById("btn-save"),
-  btnUnlock: document.getElementById("btn-unlock"),
 };
 
 let windowCache = [];
+let btConfigCache = null;
 
 function setBanner(message, kind = "info") {
   if (!message) {
@@ -63,7 +68,7 @@ function setBanner(message, kind = "info") {
 }
 
 function parseHwnd(raw) {
-  const clean = raw.trim();
+  const clean = (raw || "").trim();
   if (!clean) return 0;
   if (/^0x[0-9a-f]+$/i.test(clean)) {
     return Number.parseInt(clean.slice(2), 16) || 0;
@@ -71,27 +76,24 @@ function parseHwnd(raw) {
   return Number.parseInt(clean, 10) || 0;
 }
 
-function renderSavedOptions(saved) {
-  for (const sel of [els.savedSelect, els.quickSeqSelect]) {
-    const current = sel.value;
-    const placeholder = sel === els.quickSeqSelect ? "-- 1. Select Sequence --" : "-- Select Saved Sequence --";
-    sel.innerHTML = `<option value="">${placeholder}</option>`;
-    for (const item of saved || []) {
-      const opt = document.createElement("option");
-      opt.value = item.id;
-      opt.textContent = `${item.name} (${item.id}, ${item.step_count} steps)`;
-      sel.appendChild(opt);
-    }
-    if (current && [...sel.options].some((o) => o.value === current)) {
-      sel.value = current;
-    } else if (sel === els.quickSeqSelect && (saved || []).length > 0) {
-      sel.value = saved[saved.length - 1].id;
-    }
+function friendlyStateLabel(state) {
+  switch (state) {
+    case "S8RealtimeMotorLoop":
+      return "실행 중";
+    case "S7ArmedTray":
+      return "대기 중 (트레이)";
+    case "S9ErrorLocked":
+      return "안전 잠금";
+    case "S6TargetLocked":
+      return "대상 창 잠김";
+    default:
+      return "준비됨";
   }
 }
 
 function render(snap) {
-  els.statePill.textContent = snap.state;
+  if (!snap) return;
+  els.statePill.textContent = friendlyStateLabel(snap.state);
   els.statePill.className =
     snap.state === "S9ErrorLocked"
       ? "pill pill-danger"
@@ -99,263 +101,53 @@ function render(snap) {
         ? "pill pill-ok"
         : "pill";
 
-  els.kernelBadge.textContent = snap.kernel_ready ? "KERNEL READY" : "KERNEL DISCONNECTED";
+  els.kernelBadge.textContent = snap.kernel_ready ? "드라이버 연결됨" : "드라이버 미연결";
   els.kernelBadge.className = snap.kernel_ready ? "badge badge-ok" : "badge badge-warn";
 
   if (snap.state === "S8RealtimeMotorLoop") {
-    els.armedBadge.textContent = "EXECUTING (S8)";
+    els.armedBadge.textContent = "실행 중 (S8)";
     els.armedBadge.className = "badge badge-ok";
   } else {
-    els.armedBadge.textContent = snap.is_armed ? "ARMED (TRAY)" : "DISARMED";
+    els.armedBadge.textContent = snap.is_armed ? "무장됨 (S7)" : "비무장";
     els.armedBadge.className = snap.is_armed ? "badge badge-ok" : "badge badge-muted";
   }
 
-  els.seqMeta.textContent = snap.sequence_id
-    ? `${snap.sequence_name || snap.sequence_id} (${snap.sequence_id}) — Secrets masked as ••••`
-    : "No sequence mapped. Secrets are strictly masked as ••••.";
-
-  els.stepList.innerHTML = "";
-  for (const line of snap.masked_steps || []) {
-    const li = document.createElement("li");
-    li.textContent = line;
-    els.stepList.appendChild(li);
-  }
-
-  const missing = snap.missing_secret_aliases || [];
-  if (missing.length > 0) {
-    els.missingSecretsBox.textContent = `Missing in Windows Credential Manager: ${missing.join(", ")}`;
-    els.missingSecretsBox.className = "alert-box";
-    if (!els.secretAliasInput.value.trim()) {
-      els.secretAliasInput.value = missing[0];
-    }
-  } else {
-    els.missingSecretsBox.textContent = "";
-    els.missingSecretsBox.className = "alert-box hidden";
-  }
-
-  renderSavedOptions(snap.saved_sequences);
-
   if (snap.locked_target) {
-    els.hwndInput.value = String(snap.locked_target.hwnd);
-    els.exeInput.value = snap.locked_target.exe_path;
+    els.lockedTargetLabel.textContent = `${snap.locked_target.exe_path} (0x${snap.locked_target.hwnd.toString(16).toUpperCase()})`;
   }
 
-  els.errorText.textContent = snap.last_error
-    ? `Locked (${snap.last_error})`
-    : "No active error.";
-  els.errorText.className = snap.last_error ? "hint error-active" : "hint";
-
-  const isIdle = snap.state === "S1IdleEditing";
-  const isReview = snap.state === "S3DraftReview";
-  const isApproved = snap.state === "S4ApprovedVisualCheck";
-  const isSaved = snap.state === "S5SequenceSaved";
-  const isLocked =
-    snap.state === "S6TargetLocked" ||
-    snap.state === "S7ArmedTray" ||
-    snap.state === "S8RealtimeMotorLoop";
-
-  els.btnAiMap.disabled = !isIdle;
-  els.btnLoadSaved.disabled = !isIdle;
-  els.btnDeleteSaved.disabled = !isIdle;
-  els.btnReject.disabled = !isReview;
-  els.btnApprove.disabled = !isReview;
-  els.btnSave.disabled = !isApproved;
-  els.targetConfirm.disabled = !isSaved;
-  els.targetConfirm.checked = isLocked;
-  els.btnUnlock.disabled = snap.state !== "S9ErrorLocked";
-}
-
-async function runCommand(cmd, args = {}, successMsg = "") {
-  if (!invoke) return null;
-  try {
-    const snap = await invoke(cmd, args);
-    render(snap);
-    if (successMsg) setBanner(successMsg, "ok");
-    return snap;
-  } catch (err) {
-    setBanner(String(err), "error");
-    return null;
+  if (snap.state === "S9ErrorLocked" || snap.last_error) {
+    els.lockAlert.className = "lock-alert";
+    els.errorText.textContent = snap.last_error
+      ? `안전 잠금 사유: ${snap.last_error}`
+      : "비상 정지(ESC) 또는 창 포커스 이탈로 잠겼습니다.";
+  } else {
+    els.lockAlert.className = "lock-alert hidden";
   }
-}
 
-async function refreshWindows() {
-  if (!invoke) return;
-  try {
-    windowCache = (await invoke("list_windows")) || [];
-    for (const sel of [els.windowSelect, els.quickWinSelect]) {
-      const prev = sel.value;
-      const placeholder = sel === els.quickWinSelect
-        ? "-- 2. Select Target Window --"
-        : "-- Pick running window or enter manually --";
-      sel.innerHTML = `<option value="">${placeholder}</option>`;
-      for (const w of windowCache) {
-        const exeName = w.exe_path.split(/[/\\]/).pop() || w.exe_path;
-        const opt = document.createElement("option");
-        opt.value = String(w.hwnd);
-        opt.textContent = `${w.title} [${exeName}] (${w.hwnd})`;
-        sel.appendChild(opt);
-      }
-      if (prev && [...sel.options].some((o) => o.value === prev)) {
-        sel.value = prev;
-      }
+  if (els.seqMeta) {
+    els.seqMeta.textContent = snap.sequence_id
+      ? `${snap.sequence_name || snap.sequence_id} (${snap.sequence_id})`
+      : "No sequence mapped.";
+  }
+  if (els.stepList) {
+    els.stepList.innerHTML = "";
+    for (const line of snap.masked_steps || []) {
+      const li = document.createElement("li");
+      li.textContent = line;
+      els.stepList.appendChild(li);
     }
-  } catch (err) {
-    setBanner(`Window enumeration failed: ${err}`, "error");
   }
-}
-
-async function quickArmAllInOne() {
-  if (!invoke) return;
-  const seqId = els.quickSeqSelect.value;
-  const targetHwnd = Number(els.quickWinSelect.value);
-  const winObj = windowCache.find((w) => w.hwnd === targetHwnd);
-
-  if (!seqId) return setBanner("1번 드롭다운에서 실행할 시퀀스를 선택하세요.", "error");
-  if (!winObj) return setBanner("2번 드롭다운에서 대상 창을 선택하세요.", "error");
-
-  try {
-    let snap = await invoke("get_snapshot");
-    if (snap.state === "S9ErrorLocked") {
-      snap = await invoke("unlock_reset");
-    } else if (snap.state !== "S1IdleEditing") {
-      if (snap.state === "S3DraftReview") {
-        snap = await invoke("reject_draft");
-      } else {
-        snap = await invoke("unlock_reset");
-      }
+  const missing = snap.missing_secret_aliases || [];
+  if (els.missingSecretsBox) {
+    if (missing.length > 0) {
+      els.missingSecretsBox.textContent = `Missing secrets: ${missing.join(", ")}`;
+      els.missingSecretsBox.className = "alert-box";
+    } else {
+      els.missingSecretsBox.className = "alert-box hidden";
     }
-
-    snap = await invoke("load_saved_sequence", { id: seqId });
-    snap = await invoke("save_sequence");
-    snap = await invoke("confirm_target_checkbox", {
-      targetHwnd: winObj.hwnd,
-      exePath: winObj.exe_path,
-    });
-
-    render(snap);
-    setBanner(
-      `준비 완료 (S6 Target Locked: ${winObj.title}) — 이제 우측 상단 X 버튼을 눌러 트레이로 내린 뒤 대상 창에서 CapsLock을 누르세요!`,
-      "ok"
-    );
-  } catch (err) {
-    setBanner(`원클릭 무장 실패: ${err}`, "error");
-    render(await invoke("get_snapshot"));
   }
 }
-
-els.btnQuickRefresh.addEventListener("click", async () => {
-  if (!invoke) return;
-  render(await invoke("get_snapshot"));
-  await refreshWindows();
-  setBanner("시퀀스 및 실행 창 목록을 최신 상태로 갱신했습니다.", "ok");
-});
-
-els.quickSeqSelect.addEventListener("change", () => {
-  els.savedSelect.value = els.quickSeqSelect.value;
-});
-
-els.quickWinSelect.addEventListener("change", () => {
-  const selected = windowCache.find((w) => String(w.hwnd) === els.quickWinSelect.value);
-  if (!selected) return;
-  els.windowSelect.value = els.quickWinSelect.value;
-  els.hwndInput.value = String(selected.hwnd);
-  els.exeInput.value = selected.exe_path;
-});
-
-els.btnQuickArm.addEventListener("click", quickArmAllInOne);
-
-els.btnAiMap.addEventListener("click", () => {
-  runCommand("map_intent_draft", { rawIntent: els.intentInput.value }, "Draft mapped to S3.");
-});
-
-els.btnLoadSaved.addEventListener("click", () => {
-  const id = els.savedSelect.value;
-  if (!id) {
-    setBanner("Select a saved sequence first.", "error");
-    return;
-  }
-  runCommand("load_saved_sequence", { id }, `Loaded sequence '${id}' to S4.`);
-});
-
-els.btnDeleteSaved.addEventListener("click", () => {
-  const id = els.savedSelect.value;
-  if (!id) {
-    setBanner("Select a saved sequence to delete.", "error");
-    return;
-  }
-  runCommand("delete_saved_sequence", { id }, `Deleted saved sequence '${id}'.`);
-});
-
-els.btnReject.addEventListener("click", () => {
-  runCommand("reject_draft", {}, "Draft discarded; back to S1.");
-});
-
-els.btnApprove.addEventListener("click", () => {
-  runCommand("approve_sequence", {}, "Visual check approved (S4).");
-});
-
-els.btnStoreSecret.addEventListener("click", async () => {
-  const alias = els.secretAliasInput.value.trim().toUpperCase();
-  const secret = els.secretValueInput.value;
-  els.secretValueInput.value = "";
-  const snap = await runCommand(
-    "store_keyring_secret",
-    { alias, secret },
-    `Stored {{SECRET:${alias}}} in Windows Credential Manager.`
-  );
-  if (snap) {
-    els.secretAliasInput.value = alias;
-  }
-});
-
-els.btnDeleteSecret.addEventListener("click", () => {
-  const alias = els.secretAliasInput.value.trim().toUpperCase();
-  runCommand(
-    "delete_keyring_secret",
-    { alias },
-    `Removed {{SECRET:${alias}}} from Windows Credential Manager.`
-  );
-});
-
-els.btnSave.addEventListener("click", () => {
-  runCommand("save_sequence", {}, "Sequence verified against Keyring and saved (S5).");
-});
-
-els.btnRefreshWindows.addEventListener("click", refreshWindows);
-
-els.windowSelect.addEventListener("change", () => {
-  const selected = windowCache.find((w) => String(w.hwnd) === els.windowSelect.value);
-  if (!selected) return;
-  els.quickWinSelect.value = els.windowSelect.value;
-  els.hwndInput.value = String(selected.hwnd);
-  els.exeInput.value = selected.exe_path;
-});
-
-els.targetConfirm.addEventListener("change", async (e) => {
-  if (!invoke || !e.target.checked) return;
-  const targetHwnd = parseHwnd(els.hwndInput.value);
-  const exePath = els.exeInput.value.trim();
-  const snap = await runCommand(
-    "confirm_target_checkbox",
-    { targetHwnd, exePath },
-    "Target locked (S6). Click window X to minimize to tray and arm."
-  );
-  if (!snap) {
-    e.target.checked = false;
-  }
-});
-
-els.btnUnlock.addEventListener("click", () => {
-  runCommand("unlock_reset", {}, "Unlocked and reset to S1.");
-});
-
-window.addEventListener("focus", async () => {
-  if (invoke) {
-    render(await invoke("get_snapshot"));
-  }
-});
-
-let btConfigCache = null;
 
 function renderTelemetry(frame) {
   if (!frame) return;
@@ -375,15 +167,18 @@ function renderTelemetry(frame) {
     els.capslockLed.className = frame.capslock_on ? "badge badge-ok" : "badge badge-warn";
   }
   if (els.uipiBadge) {
-    els.uipiBadge.className = frame.uipi_alarm ? "badge badge-danger" : "badge badge-muted hidden";
+    els.uipiBadge.className = frame.uipi_alarm ? "badge badge-danger" : "badge badge-danger hidden";
   }
   if (els.telNode) els.telNode.textContent = frame.active_node || "-";
   if (els.telCycle) els.telCycle.textContent = String(frame.cycle);
   if (els.telSweep) els.telSweep.textContent = `${frame.loot_elapsed_ms} / 95000 ms`;
-  if (els.telTimers) els.telTimers.textContent = `${frame.fountain_due} / ${frame.burst_due}`;
+  if (els.telTimers) {
+    els.telTimers.textContent = `${frame.fountain_due ? "준비됨" : "대기"} / ${frame.burst_due ? "준비됨" : "대기"}`;
+  }
   if (els.telXy) els.telXy.textContent = `${frame.player_x}, ${frame.player_y}`;
-  if (els.telGuards) els.telGuards.textContent = `${frame.rune_detected} / ${frame.modal_detected}`;
-
+  if (els.telGuards) {
+    els.telGuards.textContent = `${frame.rune_detected ? "룬 감지" : "정상"} / ${frame.modal_detected ? "모달 감지" : "정상"}`;
+  }
   if (els.telDriftLog && frame.cycle > 0) {
     const li = document.createElement("li");
     li.textContent = `#${frame.cycle} [${frame.fsm_state}] node=${frame.active_node || "-"} pred=${frame.predicted_ms}ms obs=${frame.observed_state} drift=${frame.drift_ms}ms`;
@@ -391,6 +186,40 @@ function renderTelemetry(frame) {
     while (els.telDriftLog.children.length > 8) {
       els.telDriftLog.removeChild(els.telDriftLog.lastChild);
     }
+  }
+}
+
+async function runCommand(cmd, args = {}, successMsg = "") {
+  if (!invoke) return null;
+  try {
+    const snap = await invoke(cmd, args);
+    render(snap);
+    if (successMsg) setBanner(successMsg, "ok");
+    return snap;
+  } catch (err) {
+    setBanner(String(err), "error");
+    return null;
+  }
+}
+
+async function refreshWindows() {
+  if (!invoke) return;
+  try {
+    windowCache = await invoke("list_windows");
+    for (const sel of [els.windowSelect, els.quickWinSelect]) {
+      if (!sel) continue;
+      const prev = sel.value;
+      sel.innerHTML = '<option value="">-- 실행 중인 창 선택 --</option>';
+      for (const w of windowCache) {
+        const opt = document.createElement("option");
+        opt.value = String(w.hwnd);
+        opt.textContent = `${w.title} (0x${w.hwnd.toString(16).toUpperCase()})`;
+        sel.appendChild(opt);
+      }
+      if (prev) sel.value = prev;
+    }
+  } catch (err) {
+    setBanner(String(err), "error");
   }
 }
 
@@ -405,7 +234,7 @@ async function saveBtConfig() {
   };
   try {
     btConfigCache = await invoke("set_bt_config", { config: nextCfg });
-    setBanner("Saved BT config.", "ok");
+    setBanner("사냥 설정이 저장되었습니다.", "ok");
     return btConfigCache;
   } catch (err) {
     setBanner(String(err), "error");
@@ -413,41 +242,73 @@ async function saveBtConfig() {
   }
 }
 
-if (els.btnBtSave) {
-  els.btnBtSave.addEventListener("click", saveBtConfig);
-}
+els.btnRefreshWindows?.addEventListener("click", refreshWindows);
+els.windowSelect?.addEventListener("change", () => {
+  const selected = windowCache.find((w) => String(w.hwnd) === els.windowSelect.value);
+  if (!selected) return;
+  els.hwndInput.value = `0x${selected.hwnd.toString(16).toUpperCase()}`;
+  els.exeInput.value = selected.exe_path;
+  els.lockedTargetLabel.textContent = `${selected.title} (0x${selected.hwnd.toString(16).toUpperCase()})`;
+});
 
-if (els.btnBtStart) {
-  els.btnBtStart.addEventListener("click", async () => {
-    if (!invoke) return;
-    await saveBtConfig();
-    try {
-      const msg = await invoke("start_bt_loop");
-      setBanner(msg, "ok");
-    } catch (err) {
-      setBanner(String(err), "error");
-    }
-  });
-}
+els.btnLockTarget?.addEventListener("click", async () => {
+  const targetHwnd = parseHwnd(els.hwndInput.value);
+  const exePath = els.exeInput.value.trim();
+  if (!targetHwnd) {
+    setBanner("먼저 대상 게임 창을 선택해 주세요.", "error");
+    return;
+  }
+  await saveBtConfig();
+  await runCommand("confirm_target_checkbox", { targetHwnd, exePath }, "대상 창이 잠겼습니다.");
+});
 
-if (els.btnBtStop) {
-  els.btnBtStop.addEventListener("click", async () => {
-    if (!invoke) return;
-    try {
-      await invoke("stop_bt_loop");
-      setBanner("Stopped BT loop and released directional keys.", "info");
-    } catch (err) {
-      setBanner(String(err), "error");
-    }
+els.btnBtSave?.addEventListener("click", saveBtConfig);
+els.btnBtStart?.addEventListener("click", async () => {
+  if (!invoke) return;
+  await saveBtConfig();
+  try {
+    const msg = await invoke("start_bt_loop");
+    setBanner(msg, "ok");
+  } catch (err) {
+    setBanner(String(err), "error");
+  }
+});
+els.btnBtStop?.addEventListener("click", async () => {
+  if (!invoke) return;
+  try {
+    await invoke("stop_bt_loop");
+    setBanner("사냥을 정지하고 모든 방향키를 해제했습니다.", "info");
+  } catch (err) {
+    setBanner(String(err), "error");
+  }
+});
+els.btnUnlock?.addEventListener("click", () => {
+  runCommand("unlock_reset", {}, "안전 잠금이 해제되었습니다.");
+});
+
+// Developer drawer bindings
+els.btnAiMap?.addEventListener("click", () => runCommand("map_intent_draft", { intent: els.intentInput.value }));
+els.btnReject?.addEventListener("click", () => runCommand("reject_draft"));
+els.btnApprove?.addEventListener("click", () => runCommand("approve_sequence"));
+els.btnSave?.addEventListener("click", () => runCommand("save_sequence", { allSecretsExistInKeyring: true }));
+els.btnStoreSecret?.addEventListener("click", () =>
+  runCommand("store_keyring_secret", { alias: els.secretAliasInput.value, secret: els.secretValueInput.value })
+);
+els.btnDeleteSecret?.addEventListener("click", () =>
+  runCommand("delete_keyring_secret", { alias: els.secretAliasInput.value })
+);
+els.targetConfirm?.addEventListener("change", (e) => {
+  if (!e.target.checked) return;
+  runCommand("confirm_target_checkbox", {
+    targetHwnd: parseHwnd(els.hwndInput.value),
+    exePath: els.exeInput.value.trim(),
   });
-}
+});
 
 async function bootstrap() {
   if (listen) {
     await listen("fsm-update", (ev) => {
-      if (ev?.payload) {
-        render(ev.payload);
-      }
+      if (ev?.payload) render(ev.payload);
     });
   }
   if (invoke) {

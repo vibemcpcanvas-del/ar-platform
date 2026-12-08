@@ -1,151 +1,181 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Adaptive Runner v4</title>
+  <title>Adaptive Runner — 라라 상주 관제</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="title">adaptive-runner-v4</span>
-      <span id="state-pill" class="pill">S0DriverConnecting</span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#48C7D4" stroke-width="2" aria-hidden="true">
+        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+      </svg>
+      <span class="title">Adaptive Runner</span>
+      <span id="state-pill" class="pill">연결 중</span>
     </div>
     <div class="badges">
-      <span id="bt-fsm-badge" class="badge badge-muted">S1</span>
+      <span id="bt-fsm-badge" class="badge badge-muted">대기</span>
       <span id="capslock-led" class="badge badge-muted">CAPS OFF</span>
-      <span id="uipi-badge" class="badge badge-muted hidden">UIPI ALARM</span>
-      <span id="kernel-badge" class="badge badge-warn">KERNEL DISCONNECTED</span>
-      <span id="armed-badge" class="badge badge-muted">DISARMED</span>
+      <span id="uipi-badge" class="badge badge-danger hidden">UIPI 권한 경보</span>
+      <span id="kernel-badge" class="badge badge-warn">드라이버 미연결</span>
+      <span id="armed-badge" class="badge badge-muted">비무장</span>
     </div>
   </header>
 
   <div id="status-banner" class="banner hidden" role="status"></div>
 
-  <section class="quick-bar">
-    <div class="quick-title">⚡ Quick Run (VLM & Saved Sequences)</div>
-    <div class="quick-row">
-      <select id="quick-seq-select" aria-label="Quick sequence">
-        <option value="">-- 1. Select Sequence --</option>
-      </select>
-      <select id="quick-win-select" aria-label="Quick target window">
-        <option value="">-- 2. Select Target Window --</option>
-      </select>
-      <button id="btn-quick-refresh" type="button" class="secondary">↻ Refresh</button>
-      <button id="btn-quick-arm" type="button" class="primary">⚡ 1-Click Arm (S1 → S6)</button>
+  <div id="lock-alert" class="lock-alert hidden">
+    <div>
+      <strong>안전 잠금 작동됨</strong>
+      <span id="error-text" class="hint">비상 정지(ESC) 또는 창 포커스 이탈로 모든 입력이 즉시 해제되었습니다.</span>
     </div>
-  </section>
+    <button id="btn-unlock" type="button" class="danger">잠금 해제 및 초기화</button>
+  </div>
 
-  <main class="grid">
-    <section class="card" id="panel-edit">
-      <h2>1. Sequence Intent & Saved Library (S1–S3)</h2>
+  <main class="consumer-shell">
+    <section class="card step-card">
+      <div class="step-header">
+        <span class="step-num">1</span>
+        <div>
+          <h2>대상 게임 창 선택</h2>
+          <p class="hint">자동 입력을 적용할 창을 고르고 잠그세요.</p>
+        </div>
+      </div>
       <div class="inline-row">
-        <select id="saved-select" aria-label="Saved sequences">
-          <option value="">-- Select Saved Sequence --</option>
+        <select id="window-select" aria-label="실행 중인 창 선택">
+          <option value="">-- 실행 중인 창 선택 --</option>
         </select>
-        <button id="btn-load-saved" type="button">Load (S1 → S4)</button>
-        <button id="btn-delete-saved" type="button" class="secondary">Delete</button>
+        <button id="btn-refresh-windows" type="button" class="secondary">새로고침</button>
+        <button id="btn-lock-target" type="button" class="primary">대상 창 잠금</button>
       </div>
-      <textarea
-        id="intent-input"
-        rows="4"
-        placeholder="id: portal-login
-name: Operator Login
-click 120,240,360,280 left
-type operator
-secret OPERATOR_PIN
-key ENTER"
-      ></textarea>
-      <div class="row">
-        <button id="btn-ai-map" type="button">Map Intent (S1 → S3)</button>
-        <button id="btn-reject" type="button" class="secondary">Reject (S3 → S1)</button>
-        <button id="btn-approve" type="button" class="primary">Approve (S3 → S4)</button>
+      <div class="meta-strip">
+        <span>선택된 창: <code id="locked-target-label">없음</code></span>
       </div>
     </section>
 
-    <section class="card" id="panel-preview">
-      <h2>2. Visual Verification & Keyring Vault (S4–S5)</h2>
-      <p id="seq-meta" class="hint">No sequence mapped. Secrets are strictly masked as <code>••••</code>.</p>
-      <ol id="step-list" class="steps"></ol>
-      <div id="missing-secrets-box" class="alert-box hidden"></div>
-
-      <div class="vault-box">
-        <div class="vault-header">Windows Credential Manager (<code>{{SECRET:ALIAS}}</code>)</div>
-        <div class="inline-row">
-          <input id="secret-alias-input" type="text" placeholder="ALIAS (OPERATOR_PIN)" />
-          <input id="secret-value-input" type="password" placeholder="Secret value" autocomplete="off" />
-        </div>
-        <div class="row">
-          <button id="btn-store-secret" type="button">Store Secret</button>
-          <button id="btn-delete-secret" type="button" class="secondary">Remove</button>
-          <button id="btn-save" type="button" class="primary">Save & Verify (S4 → S5)</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="card" id="panel-target">
-      <h2>3. Target Window Lock & Arm (S5–S7)</h2>
-      <div class="field">
-        <label for="window-select">Select Visible Window (EnumWindows)</label>
-        <div class="inline-row">
-          <select id="window-select">
-            <option value="">-- Pick running window or enter manually --</option>
-          </select>
-          <button id="btn-refresh-windows" type="button">Refresh</button>
+    <section class="card step-card">
+      <div class="step-header">
+        <span class="step-num">2</span>
+        <div>
+          <h2>사냥 모드 및 실행 제어</h2>
+          <p class="hint">실전 창에서 <code>Caps Lock</code>으로 일시정지/재개, <code>ESC</code>로 즉시 정지할 수 있습니다.</p>
         </div>
       </div>
       <div class="inline-fields">
-        <div class="field field-hwnd">
-          <label for="hwnd-input">Target HWND</label>
-          <input id="hwnd-input" type="text" placeholder="131284 / 0x200D4" />
-        </div>
-        <div class="field field-exe">
-          <label for="exe-input">Target Executable Path</label>
-          <input id="exe-input" type="text" placeholder="C:\Program Files\App\target.exe" />
-        </div>
-      </div>
-      <label class="checkbox">
-        <input id="target-confirm" type="checkbox" />
-        <span>Lock target HWND in authority_guard.rs (S5 → S6)</span>
-      </label>
-      <p class="hint">Click window <strong>X</strong> in S6 to minimize to tray and arm filter (→ S7). Press <code>CapsLock</code> in target to run (S8), or <code>ESC</code> to abort (S9).</p>
-    </section>
-
-    <section class="card" id="panel-error">
-      <h2>4. Execution / Lock & Recovery (S8–S9)</h2>
-      <p id="error-text" class="hint">No active error.</p>
-      <button id="btn-unlock" type="button" class="danger">Unlock & Reset to S1 (S9 → S1)</button>
-      <p class="hint">Hardware emergency abort (<code>ESC</code>) and focus-loss locks clear volatile secrets automatically and require explicit operator unlock.</p>
-    </section>
-
-    <section class="card" id="panel-bt-resident" style="grid-column: 1 / -1;">
-      <h2>5. Resident BT Engine &amp; Dual-Truth Telemetry (<code>ar-run</code> + <code>MapleHunterSensorPack</code>)</h2>
-      <div class="inline-fields">
         <div class="field">
-          <label for="bt-profile-input">BT Profile Path</label>
-          <input id="bt-profile-input" type="text" placeholder="D:\ar-platform\targets\maple-hunter\profiles\maple-hunter.live.profile.json" />
+          <label for="bt-profile-input">사냥 프로파일</label>
+          <input id="bt-profile-input" type="text" />
         </div>
         <div class="field">
-          <label for="bt-tree-input">BT Tree Path</label>
-          <input id="bt-tree-input" type="text" placeholder="D:\ar-platform\targets\maple-hunter\trees\maple-hunter.live.bt.json" />
+          <label for="bt-tree-input">행동 트리 (BT)</label>
+          <input id="bt-tree-input" type="text" />
         </div>
       </div>
-      <div class="row">
-        <button id="btn-bt-save" type="button">Save BT Config</button>
-        <button id="btn-bt-start" type="button" class="primary">Start Resident BT (S8)</button>
-        <button id="btn-bt-stop" type="button" class="secondary">Stop BT (Release Keys)</button>
+      <div class="cta-row">
+        <button id="btn-bt-save" type="button" class="secondary">설정 저장</button>
+        <button id="btn-bt-start" type="button" class="primary">사냥 시작</button>
+        <button id="btn-bt-stop" type="button" class="danger">즉시 정지</button>
       </div>
-      <div class="telemetry-grid">
-        <div><span class="t-label">Active Node:</span> <code id="tel-node">-</code></div>
-        <div><span class="t-label">Cycle:</span> <code id="tel-cycle">0</code></div>
-        <div><span class="t-label">95s Sweep Timer:</span> <code id="tel-sweep">0 ms</code></div>
-        <div><span class="t-label">60s Fountain / Burst:</span> <code id="tel-timers">false / false</code></div>
-        <div><span class="t-label">Minimap (x, y):</span> <code id="tel-xy">500, 500</code></div>
-        <div><span class="t-label">Rune / Modal:</span> <code id="tel-guards">false / false</code></div>
+    </section>
+
+    <section class="card step-card">
+      <div class="step-header">
+        <span class="step-num">3</span>
+        <div>
+          <h2>실시간 관제 &amp; 타이머 (Dual-Truth)</h2>
+          <p class="hint">비전 관측치와 단조 타이머 예측치를 실시간으로 대조합니다.</p>
+        </div>
+      </div>
+      <div class="matrix-3x2">
+        <div class="metric-cell">
+          <span class="m-label">현재 동작 노드</span>
+          <code id="tel-node" class="m-val">-</code>
+        </div>
+        <div class="metric-cell">
+          <span class="m-label">실행 사이클</span>
+          <code id="tel-cycle" class="m-val num">0</code>
+        </div>
+        <div class="metric-cell">
+          <span class="m-label">95초 회수 스윕</span>
+          <code id="tel-sweep" class="m-val num">0 / 95000 ms</code>
+        </div>
+        <div class="metric-cell">
+          <span class="m-label">60초 파운틴 / 버프</span>
+          <code id="tel-timers" class="m-val">대기 / 대기</code>
+        </div>
+        <div class="metric-cell">
+          <span class="m-label">미니맵 좌표 (x, y)</span>
+          <code id="tel-xy" class="m-val num">500, 500</code>
+        </div>
+        <div class="metric-cell">
+          <span class="m-label">룬 / 모달 감지</span>
+          <code id="tel-guards" class="m-val">정상 / 정상</code>
+        </div>
       </div>
       <ol id="tel-drift-log" class="steps"></ol>
     </section>
+
+    <details class="card dev-drawer">
+      <summary>고급 / 개발자 도구 (수동 시퀀스 · 키링 · 상태전이)</summary>
+      <div class="dev-grid">
+        <div>
+          <h3>수동 창 핸들 / 빠른 무장</h3>
+          <div class="inline-fields">
+            <div class="field">
+              <label for="hwnd-input">Target HWND</label>
+              <input id="hwnd-input" type="text" placeholder="131284 / 0x200D4" />
+            </div>
+            <div class="field">
+              <label for="exe-input">Target Exe</label>
+              <input id="exe-input" type="text" placeholder="C:\MapleStory.exe" />
+            </div>
+          </div>
+          <label class="checkbox">
+            <input id="target-confirm" type="checkbox" />
+            <span>수동 S5 → S6 타겟 잠금</span>
+          </label>
+          <div class="inline-row">
+            <select id="quick-seq-select" aria-label="Quick sequence">
+              <option value="">-- 시퀀스 선택 --</option>
+            </select>
+            <select id="quick-win-select" aria-label="Quick target window">
+              <option value="">-- 창 선택 --</option>
+            </select>
+            <button id="btn-quick-refresh" type="button" class="secondary">↻</button>
+            <button id="btn-quick-arm" type="button" class="primary">1-Click Arm</button>
+          </div>
+        </div>
+
+        <div>
+          <h3>시퀀스 편집 및 키링</h3>
+          <div class="inline-row">
+            <select id="saved-select" aria-label="Saved sequences">
+              <option value="">-- 저장된 시퀀스 --</option>
+            </select>
+            <button id="btn-load-saved" type="button" class="secondary">Load</button>
+            <button id="btn-delete-saved" type="button" class="secondary">Delete</button>
+          </div>
+          <textarea id="intent-input" rows="3" placeholder="id: portal-login&#10;name: Operator Login"></textarea>
+          <div class="row">
+            <button id="btn-ai-map" type="button" class="secondary">Map</button>
+            <button id="btn-reject" type="button" class="secondary">Reject</button>
+            <button id="btn-approve" type="button" class="secondary">Approve</button>
+            <button id="btn-save" type="button" class="secondary">Save</button>
+          </div>
+          <p id="seq-meta" class="hint">No sequence mapped.</p>
+          <ol id="step-list" class="steps"></ol>
+          <div id="missing-secrets-box" class="alert-box hidden"></div>
+          <div class="inline-row">
+            <input id="secret-alias-input" type="text" placeholder="ALIAS" />
+            <input id="secret-value-input" type="password" placeholder="Secret" autocomplete="off" />
+            <button id="btn-store-secret" type="button" class="secondary">Store</button>
+            <button id="btn-delete-secret" type="button" class="secondary">Remove</button>
+          </div>
+        </div>
+      </div>
+    </details>
   </main>
 
   <script src="app.js"></script>
